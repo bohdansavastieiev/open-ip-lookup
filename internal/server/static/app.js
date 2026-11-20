@@ -1,3 +1,5 @@
+import { extractIPs } from "./ipinput.js";
+
 const IP_KIND = Object.freeze({
 	routable: "Routable",
 	specialUse: "Special Use",
@@ -72,6 +74,8 @@ const state = {
 	isBusy: false,
 	isSharing: false,
 	copyMessageReset: null,
+	extractedInput: null,
+	extractedIPs: "",
 	lastLookupInput: null,
 	lastLookupBody: null,
 	lastLookupReport: null,
@@ -121,7 +125,7 @@ async function handleLookupSubmit(event) {
 	}
 
 	const input = inputNode.value;
-	const body = encodedFormBody(form);
+	const body = encodedLookupBody(input);
 	const maxBodyBytes = maxLookupBodyBytes();
 	if (byteLength(body) > maxBodyBytes) {
 		showError(`Input is too large. Limit: ${formatBytes(maxBodyBytes)}.`);
@@ -194,7 +198,7 @@ async function loadSharedLookup(bearer) {
 	try {
 		const shared = await resolveShare(bearer);
 		inputNode.value = shared.input;
-		const body = encodedFormBody(form);
+		const body = encodedLookupBody(inputNode.value);
 		if (byteLength(body) > maxLookupBodyBytes()) {
 			throw new Error(`Shared lookup is too large. Limit: ${formatBytes(maxLookupBodyBytes())}.`);
 		}
@@ -376,8 +380,8 @@ function isResultRowToggleTarget(target, row) {
 	return cell?.parentElement === row;
 }
 
-function encodedFormBody(formNode) {
-	return new URLSearchParams(new FormData(formNode)).toString();
+function encodedLookupBody(input) {
+	return new URLSearchParams({ input: lookupIPs(input) }).toString();
 }
 
 function clearLookupInput() {
@@ -385,7 +389,16 @@ function clearLookupInput() {
 }
 
 function encodedShareBody(input) {
-	return JSON.stringify({ input });
+	return JSON.stringify({ input: lookupIPs(input) });
+}
+
+// Every input event needs the IPs several times, and extracting them from a large paste is slow.
+function lookupIPs(input) {
+	if (input !== state.extractedInput) {
+		state.extractedInput = input;
+		state.extractedIPs = extractIPs(input).join("\n");
+	}
+	return state.extractedIPs;
 }
 
 function matchesLastLookup(input, body) {
@@ -2348,14 +2361,14 @@ function canSubmitLookup() {
 	if (state.isBusy || inputNode.value.trim() === "") {
 		return false;
 	}
-	return !matchesLastLookup(inputNode.value, encodedFormBody(form));
+	return !matchesLastLookup(inputNode.value, encodedLookupBody(inputNode.value));
 }
 
 function canShareLookup() {
 	if (state.isBusy || state.isSharing || !state.lastLookupReport?.stats.reported) {
 		return false;
 	}
-	return matchesLastLookup(inputNode.value, encodedFormBody(form));
+	return matchesLastLookup(inputNode.value, encodedLookupBody(inputNode.value));
 }
 
 function sharedBearerFromHash() {
@@ -2407,7 +2420,7 @@ function copyTextWithTextArea(text) {
 }
 
 function updateInputSize() {
-	const used = formatBytes(byteLength(inputNode.value));
+	const used = formatBytes(byteLength(encodedLookupBody(inputNode.value)));
 	const limit = formatBytes(maxLookupBodyBytes());
 	inputSizeNode.textContent = `${used} / ${limit}`;
 }
