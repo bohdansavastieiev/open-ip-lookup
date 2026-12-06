@@ -3,6 +3,7 @@ package report
 
 import (
 	"net/netip"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -40,6 +41,7 @@ type IPInfo struct {
 	Cloud       *Cloud      `json:"cloud,omitempty"`
 	VPNProvider string      `json:"vpnProvider,omitempty"`
 	Scanner     string      `json:"scanner,omitempty"`
+	HighRisk    []string    `json:"highRisk,omitempty"`
 }
 
 type SpecialUse struct {
@@ -167,8 +169,26 @@ func buildIPInfo(ip netip.Addr, r dataset.IPResult) IPInfo {
 
 	e.VPNProvider = r.VPNProvider
 	e.Scanner = r.Scanner
+	e.HighRisk = highRiskReasons(r)
 
 	return e
+}
+
+func highRiskReasons(r dataset.IPResult) []string {
+	if r.HighRisk == nil {
+		return nil
+	}
+
+	var reasons []string
+	if r.HighRisk.Subnet.IsValid() {
+		reasons = append(reasons, "Hijacked or abusive subnet ("+r.HighRisk.Subnet.String()+")")
+	}
+	if r.HighRisk.ASNDROP {
+		reasons = append(reasons, "Hijacked or abusive ASN (AS"+strconv.FormatUint(uint64(r.ASN.ASN), 10)+")")
+	} else if r.HighRisk.ASN {
+		reasons = append(reasons, "High-risk ASN (AS"+strconv.FormatUint(uint64(r.ASN.ASN), 10)+")")
+	}
+	return reasons
 }
 
 func flagLabels(flags []dataset.IPFlag) []string {

@@ -252,6 +252,13 @@ func (m *Manager) HasIPLocate() bool {
 	return m.hasIPLocate
 }
 
+func (m *Manager) SpamhausAttribution() *dataset.SpamhausAttribution {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.dataset.SpamhausAttribution()
+}
+
 func (m *Manager) ShowSanctionsNotice() bool {
 	return time.Now().Before(m.sanctionsNoticeUntil)
 }

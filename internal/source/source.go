@@ -18,6 +18,7 @@ type Definition struct {
 	AuthKind         AuthKind
 	outdatedInterval time.Duration
 	staleInterval    time.Duration
+	minFetchInterval time.Duration
 }
 
 const (
@@ -52,9 +53,13 @@ const (
 	MISPWarninglistsCIRCL           ID = "misp_warninglists_circl"
 	MISPWarninglistsInternetCleanup ID = "misp_warninglists_internetcleanup"
 	IPLocateIPToASN                 ID = "iplocate_ip-to-asn"
+	SpamhausDROPV4                  ID = "spamhaus_drop_v4"
+	SpamhausDROPV6                  ID = "spamhaus_drop_v6"
+	SpamhausASNDROP                 ID = "spamhaus_asndrop"
 )
 
 const (
+	oneHour        = time.Hour
 	oneDay         = 24 * time.Hour
 	threeDays      = 3 * oneDay
 	sevenDays      = 7 * oneDay
@@ -377,6 +382,39 @@ var allDefinitions = []Definition{
 		outdatedInterval: sevenDays,
 		staleInterval:    thirtyDays,
 	},
+	{
+		ID:               SpamhausDROPV4,
+		LocalBaseName:    "spamhaus_drop_v4.json",
+		URL:              "https://www.spamhaus.org/drop/drop_v4.json",
+		FreshnessKind:    FreshnessKindLastModified,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    thirtyDays,
+		minFetchInterval: oneHour,
+	},
+	{
+		ID:               SpamhausDROPV6,
+		LocalBaseName:    "spamhaus_drop_v6.json",
+		URL:              "https://www.spamhaus.org/drop/drop_v6.json",
+		FreshnessKind:    FreshnessKindLastModified,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    ninetyDays,
+		minFetchInterval: oneHour,
+	},
+	{
+		ID:               SpamhausASNDROP,
+		LocalBaseName:    "spamhaus_asndrop.json",
+		URL:              "https://www.spamhaus.org/drop/asndrop.json",
+		FreshnessKind:    FreshnessKindLastModified,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    thirtyDays,
+		minFetchInterval: oneHour,
+	},
 }
 
 var definitionsByID = buildDefinitionsByID(allDefinitions)
@@ -436,6 +474,14 @@ func (d Definition) StaleInterval() (time.Duration, bool) {
 	}
 
 	return d.staleInterval, true
+}
+
+func (d Definition) MinFetchInterval() (time.Duration, bool) {
+	if d.minFetchInterval <= 0 {
+		return 0, false
+	}
+
+	return d.minFetchInterval, true
 }
 
 func buildDefinitionsByID(allDefinitions []Definition) map[ID]Definition {

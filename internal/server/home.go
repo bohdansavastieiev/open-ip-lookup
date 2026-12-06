@@ -1,10 +1,15 @@
 package server
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/bohdansavastieiev/open-ip-lookup/internal/dataset"
+)
 
 type templateData struct {
 	HasMaxMind          bool
 	HasIPLocate         bool
+	Spamhaus            *dataset.SpamhausAttribution
 	MaxLookupBodyBytes  int
 	ShowSanctionsNotice bool
 }
@@ -13,6 +18,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	data := templateData{
 		HasMaxMind:          s.service.HasMaxMind(),
 		HasIPLocate:         s.service.HasIPLocate(),
+		Spamhaus:            s.service.SpamhausAttribution(),
 		MaxLookupBodyBytes:  maxLookupBodyBytes,
 		ShowSanctionsNotice: s.service.ShowSanctionsNotice(),
 	}

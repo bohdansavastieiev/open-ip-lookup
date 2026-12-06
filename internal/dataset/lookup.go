@@ -17,6 +17,15 @@ type IPResult struct {
 	Geo         *GeoInfo
 	VPNProvider string
 	Scanner     string
+	HighRisk    *HighRiskInfo
+}
+
+// HighRiskInfo tells why an IP is high risk: Subnet is the matched Spamhaus DROP prefix, if any, and
+// ASN reports that the IP's ASN is listed as high risk.
+type HighRiskInfo struct {
+	Subnet  netip.Prefix
+	ASNDROP bool
+	ASN     bool
 }
 
 type SpecialUseInfo struct {
@@ -150,6 +159,22 @@ func (d *Dataset) Lookup(ip netip.Addr) IPResult {
 		}
 	}
 
+	subnet, highRiskSubnet := d.highRiskSubnets.Lookup(ip)
+	var highRiskASN, spamhausASNDROP bool
+	if result.ASN != nil {
+		entry := d.asns[result.ASN.ASN]
+		highRiskASN = entry.isHighRisk
+		spamhausASNDROP = entry.isSpamhausASNDROP
+	}
+	if highRiskSubnet || spamhausASNDROP || highRiskASN {
+		allFlags |= IPFlagHighRisk
+		result.HighRisk = &HighRiskInfo{
+			Subnet:  subnet,
+			ASNDROP: spamhausASNDROP,
+			ASN:     highRiskASN,
+		}
+	}
+
 	if result.ASN != nil {
 		allFlags |= ofacASNFlags[result.ASN.ASN]
 	}
@@ -186,9 +211,6 @@ func (d *Dataset) mergeASNInfo(info *ASNInfo, allFlags *IPFlag, possibleDatacent
 	}
 	if entry.isPossibleDatacenter {
 		*possibleDatacenter = true
-	}
-	if entry.isHighRisk {
-		*allFlags |= IPFlagHighRiskASN
 	}
 }
 

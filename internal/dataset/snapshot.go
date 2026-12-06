@@ -92,6 +92,9 @@ func sourceLoaders(logger *slog.Logger) map[source.ID]loadFunc {
 		source.MISPWarninglistsCoalition:       loadSourceEntry(loadMISPWarninglistPrefixes),
 		source.MISPWarninglistsCIRCL:           loadSourceEntry(loadMISPWarninglistPrefixes),
 		source.MISPWarninglistsInternetCleanup: loadSourceEntry(loadMISPWarninglistPrefixes),
+		source.SpamhausDROPV4:                  loadSourceEntry(loadSpamhausDROPv4),
+		source.SpamhausDROPV6:                  loadSourceEntry(loadSpamhausDROPv6),
+		source.SpamhausASNDROP:                 loadSourceEntry(loadSpamhausASNDROP),
 	}
 }
 

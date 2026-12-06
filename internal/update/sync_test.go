@@ -587,6 +587,100 @@ func TestUpdateSources_InvalidTorProjectBodyKeepsArtifactAndValidator(t *testing
 	assert.Equal(t, "192.0.2.1\n", string(data))
 }
 
+func TestUpdateSources_InvalidSpamhausBodyKeepsArtifactAndLastModified(t *testing.T) {
+	recordsOnly := `{"cidr":"198.51.100.0/24","sblid":"SBL2","rir":"arin"}` + "\n"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+		_, _ = w.Write([]byte(recordsOnly))
+	}))
+	defer server.Close()
+
+	dataDir := t.TempDir()
+	u := newTestUpdater(dataDir, source.SpamhausDROPV4, server.URL)
+	def := source.DefinitionFor(source.SpamhausDROPV4)
+	path := filepath.Join(dataDir, def.LocalBaseName)
+	previous := `{"cidr":"192.0.2.0/24","sblid":"SBL1","rir":"arin"}` + "\n" +
+		`{"type":"metadata","timestamp":1796489804,"records":1,"copyright":"(c) Spamhaus"}` + "\n"
+	require.NoError(t, os.WriteFile(path, []byte(previous), 0o600))
+	recent := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	s := state{
+		SyncSchedule: futureSyncSchedule(),
+		Sources: map[source.ID]sourceState{source.SpamhausDROPV4: {
+			HasLocalArtifact: true,
+			LastModified:     recent,
+			LastCheckedAt:    recent,
+			LastSuccessAt:    recent,
+			LastDownloadedAt: recent,
+		}},
+	}
+
+	event, err := u.updateSources(
+		context.Background(),
+		SyncScopePartial,
+		[]source.ID{source.SpamhausDROPV4},
+		&s,
+		nil,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, []source.ID{source.SpamhausDROPV4}, event.Failed)
+	assert.Equal(t, []source.ID{source.SpamhausDROPV4}, event.Available)
+	assert.Equal(t, recent, s.Sources[source.SpamhausDROPV4].LastModified)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, previous, string(data))
+}
+
+func TestUpdateSources_MinFetchIntervalSkipsShortAndEarlyRetries(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	u := newTestUpdater(t.TempDir(), source.SpamhausDROPV4, server.URL)
+	s := state{
+		SyncSchedule: futureSyncSchedule(),
+		Sources:      map[source.ID]sourceState{},
+	}
+
+	_, err := u.updateSources(
+		context.Background(),
+		SyncScopeFull,
+		[]source.ID{source.SpamhausDROPV4},
+		&s,
+		[]time.Duration{time.Millisecond, time.Millisecond},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, 1, requests)
+
+	st := s.Sources[source.SpamhausDROPV4]
+	st.LastCheckedAt = time.Now().UTC().Add(-45 * time.Minute)
+	s.Sources[source.SpamhausDROPV4] = st
+	_, err = u.updateSources(
+		context.Background(),
+		SyncScopePartial,
+		[]source.ID{source.SpamhausDROPV4},
+		&s,
+		nil,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, 1, requests)
+
+	st.LastCheckedAt = time.Now().UTC().Add(-61 * time.Minute)
+	s.Sources[source.SpamhausDROPV4] = st
+	_, err = u.updateSources(
+		context.Background(),
+		SyncScopePartial,
+		[]source.ID{source.SpamhausDROPV4},
+		&s,
+		nil,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, 2, requests)
+}
+
 func TestUpdateSources_InvalidOpenFiltersArchiveKeepsArtifactAndETag(t *testing.T) {
 	archive := newTestTarGz(t, map[string]string{"internet-scanners-main/cidr/acme_v4.txt": "not-a-prefix\n"})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

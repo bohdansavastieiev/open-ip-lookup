@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/config"
+	"github.com/bohdansavastieiev/open-ip-lookup/internal/dataset"
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/report"
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/share"
 )
@@ -58,6 +59,7 @@ type Server struct {
 type service interface {
 	HasMaxMind() bool
 	HasIPLocate() bool
+	SpamhausAttribution() *dataset.SpamhausAttribution
 	ShowSanctionsNotice() bool
 	Report(string) *report.Report
 	LookupIP(netip.Addr) report.IPInfo

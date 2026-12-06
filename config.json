@@ -39,7 +39,10 @@
             "misp_warninglists_coalition",
             "misp_warninglists_circl",
             "misp_warninglists_internetcleanup",
-            "iplocate_ip-to-asn"
+            "iplocate_ip-to-asn",
+            "spamhaus_drop_v4",
+            "spamhaus_drop_v6",
+            "spamhaus_asndrop"
         ]
     }
 }

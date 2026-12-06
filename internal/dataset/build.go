@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/source"
 	"github.com/gaissmai/bart"
@@ -16,6 +17,11 @@ type builder struct {
 	cloudSeen   map[cloudProviderInfo]uint32
 	vpnSeen     map[string]uint32
 	scannerSeen map[string]uint32
+}
+
+type spamhausListMeta struct {
+	label string
+	meta  spamhausMeta
 }
 
 func build(snap snapshot, logger *slog.Logger) (*Dataset, error) {
@@ -41,6 +47,8 @@ func build(snap snapshot, logger *slog.Logger) (*Dataset, error) {
 	b.buildBogonTable()
 	b.buildPrefixTable()
 	b.buildIPMap()
+	b.buildHighRiskSubnets()
+	b.setSpamhausAttribution()
 
 	logger.Info("built dataset",
 		slog.Int("asns", len(b.ds.asns)),
@@ -95,6 +103,70 @@ func (b *builder) buildASNMap() {
 			b.ds.asns[asn] = e
 		}
 	}
+
+	if entry, ok := b.snap[source.SpamhausASNDROP]; ok {
+		drop := entry.(spamhausASNs)
+		for _, asn := range drop.asns {
+			e := b.ds.asns[asn]
+			e.isSpamhausASNDROP = true
+			b.ds.asns[asn] = e
+		}
+	}
+}
+
+func (b *builder) buildHighRiskSubnets() {
+	for _, id := range []source.ID{source.SpamhausDROPV4, source.SpamhausDROPV6} {
+		if entry, ok := b.snap[id]; ok {
+			drop := entry.(spamhausPrefixes)
+			for _, prefix := range drop.prefixes {
+				b.ds.highRiskSubnets.Insert(prefix, prefix)
+			}
+		}
+	}
+}
+
+func (b *builder) setSpamhausAttribution() {
+	var entries []spamhausListMeta
+	if entry, ok := b.snap[source.SpamhausDROPV4]; ok {
+		entries = append(entries, spamhausListMeta{label: "IPv4", meta: entry.(spamhausPrefixes).meta})
+	}
+	if entry, ok := b.snap[source.SpamhausDROPV6]; ok {
+		entries = append(entries, spamhausListMeta{label: "IPv6", meta: entry.(spamhausPrefixes).meta})
+	}
+	if entry, ok := b.snap[source.SpamhausASNDROP]; ok {
+		entries = append(entries, spamhausListMeta{label: "ASN", meta: entry.(spamhausASNs).meta})
+	}
+	if len(entries) == 0 {
+		return
+	}
+
+	var copyrights []string
+	dates := make([]string, 0, len(entries))
+	firstDate := formatSpamhausDate(entries[0].meta.timestamp)
+	allSameDate := true
+	for _, entry := range entries {
+		if !slices.Contains(copyrights, entry.meta.copyright) {
+			copyrights = append(copyrights, entry.meta.copyright)
+		}
+		date := formatSpamhausDate(entry.meta.timestamp)
+		if date != firstDate {
+			allSameDate = false
+		}
+		dates = append(dates, entry.label+" "+date)
+	}
+
+	dateText := firstDate
+	if !allSameDate {
+		dateText = strings.Join(dates, ", ")
+	}
+	b.ds.spamhaus = &SpamhausAttribution{
+		Copyright: strings.Join(copyrights, "; "),
+		Date:      dateText,
+	}
+}
+
+func formatSpamhausDate(timestamp int64) string {
+	return time.Unix(timestamp, 0).UTC().Format(time.DateOnly)
 }
 
 func (b *builder) buildBogonTable() {

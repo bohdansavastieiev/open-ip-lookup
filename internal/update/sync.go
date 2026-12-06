@@ -39,6 +39,7 @@ func (u *Updater) updateSources(
 	retryDelays []time.Duration,
 ) (SyncEvent, error) {
 	startedAt := time.Now()
+	sourceIDs = filterByMinFetchInterval(sourceIDs, s.Sources, startedAt.UTC())
 	if len(sourceIDs) > 0 {
 		u.logger.Debug(
 			"source sync started",
@@ -166,6 +167,24 @@ func validateEnabledSourceUpdates(enabled []source.ID) error {
 		}
 	}
 	return nil
+}
+
+func filterByMinFetchInterval(
+	sourceIDs []source.ID,
+	sources map[source.ID]sourceState,
+	now time.Time,
+) []source.ID {
+	var due []source.ID
+	for _, id := range sourceIDs {
+		if minInterval, ok := source.DefinitionFor(id).MinFetchInterval(); ok {
+			st := sources[id]
+			if !st.LastCheckedAt.IsZero() && now.Sub(st.LastCheckedAt) < minInterval {
+				continue
+			}
+		}
+		due = append(due, id)
+	}
+	return due
 }
 
 func (u *Updater) refreshableFailedSourceIDs(sources map[source.ID]sourceState) []source.ID {

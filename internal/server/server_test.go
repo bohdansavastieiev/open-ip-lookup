@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/config"
+	"github.com/bohdansavastieiev/open-ip-lookup/internal/dataset"
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/report"
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/share"
 	"github.com/stretchr/testify/assert"
@@ -21,6 +22,7 @@ import (
 type fakeLookupService struct {
 	hasMaxMind        bool
 	hasIPLocate       bool
+	spamhaus          *dataset.SpamhausAttribution
 	report            *report.Report
 	ipInfo            report.IPInfo
 	createdShare      share.Created
@@ -43,6 +45,10 @@ func (s *fakeLookupService) HasMaxMind() bool {
 
 func (s *fakeLookupService) HasIPLocate() bool {
 	return s.hasIPLocate
+}
+
+func (s *fakeLookupService) SpamhausAttribution() *dataset.SpamhausAttribution {
+	return s.spamhaus
 }
 
 func (s *fakeLookupService) ShowSanctionsNotice() bool {
@@ -96,6 +102,23 @@ func TestHome_RendersMaxMindAttributionWhenAvailable(t *testing.T) {
 			assert.Equal(t, tt.want, strings.Contains(res.Body.String(), "GeoLite2 data"))
 		})
 	}
+}
+
+func TestHome_RendersSpamhausAttributionWhenAvailable(t *testing.T) {
+	spamhaus := &dataset.SpamhausAttribution{Copyright: "(c) 2026 The Spamhaus Project SLU", Date: "2026-12-05"}
+	svc := &fakeLookupService{spamhaus: spamhaus}
+	srv := newTestServer(t, svc)
+
+	res := httptest.NewRecorder()
+	srv.httpServer.Handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, http.StatusOK, res.Code)
+	assert.Contains(t, res.Body.String(), "((c) 2026 The Spamhaus Project SLU, updated 2026-12-05)")
+
+	svc.spamhaus = nil
+	res = httptest.NewRecorder()
+	srv.httpServer.Handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, http.StatusOK, res.Code)
+	assert.NotContains(t, res.Body.String(), "spamhaus.org")
 }
 
 func TestHome_RendersIPLocateAttributionWhenIPLocateAvailable(t *testing.T) {

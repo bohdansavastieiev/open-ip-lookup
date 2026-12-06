@@ -173,6 +173,9 @@ func (u *Updater) refreshWithRetries(
 	savedState sourceState,
 	retryDelays []time.Duration,
 ) (sourceUpdateResult, error) {
+	if _, ok := definition.MinFetchInterval(); ok {
+		retryDelays = nil
+	}
 	current := savedState
 	for attempt := range len(retryDelays) + 1 {
 		result, err := refreshHTTPSource(

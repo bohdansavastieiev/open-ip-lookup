@@ -72,6 +72,7 @@ The application aggregates data from the following public sources. If you use th
 | **avastel** | [Bot IPs Lists](https://github.com/antoinevastel/avastel-bot-ips-lists) | MIT |
 | **OpenFilters** | [Internet Scanners](https://github.com/OpenFilters/internet-scanners) | Unlicense |
 | **MISP Warninglists** | [Shadowserver](https://github.com/MISP/misp-warninglists/tree/main/lists/shadowserver), [Coalition](https://github.com/MISP/misp-warninglists/tree/main/lists/coalition-signals-intelligence-nt-scanning), [CIRCL](https://github.com/MISP/misp-warninglists/tree/main/lists/circl-security-scanning), [Internet Cleanup Foundation](https://github.com/MISP/misp-warninglists/tree/main/lists/internetcleanup-scanner) | CC0 1.0 Universal |
+| **Spamhaus** | [DROP (IPv4 & IPv6) & ASN-DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) | [Spamhaus DROP Terms](https://www.spamhaus.org/blocklists/drop-fair-use-policy/); data by The Spamhaus Project |
 
 ## License
 

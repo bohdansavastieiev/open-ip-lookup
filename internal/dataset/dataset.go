@@ -25,11 +25,21 @@ type Dataset struct {
 	ipEntries     []ipEntry
 	asns          map[ASN]asnEntry
 
+	// highRiskSubnets maps each Spamhaus DROP prefix to itself, so a lookup returns the matched prefix.
+	highRiskSubnets bart.Table[netip.Prefix]
+	spamhaus        *SpamhausAttribution
+
 	cloudProviders []cloudProviderInfo
 	vpnProviders   []string
 	scanners       []string
 
 	skippedSources map[source.ID]error
+}
+
+// SpamhausAttribution is the copyright and update date the Spamhaus DROP terms require to be shown.
+type SpamhausAttribution struct {
+	Copyright string
+	Date      string
 }
 
 type bogonEntry struct {
@@ -53,6 +63,7 @@ type asnEntry struct {
 	isDatacenter         bool
 	isPossibleDatacenter bool
 	isHighRisk           bool
+	isSpamhausASNDROP    bool
 	handle               string
 	description          string
 	country              string
@@ -98,6 +109,11 @@ func Load(dataDir string, sourceIDs []source.ID, logger *slog.Logger) (*Dataset,
 
 	ds.skippedSources = skipped
 	return ds, nil
+}
+
+// SpamhausAttribution returns nil when no Spamhaus source is loaded.
+func (d *Dataset) SpamhausAttribution() *SpamhausAttribution {
+	return d.spamhaus
 }
 
 // SkippedSources returns the sources left out of the dataset because their files failed to load.

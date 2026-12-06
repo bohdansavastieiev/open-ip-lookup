@@ -196,7 +196,44 @@ func TestLookup_HighRiskASNFromASN(t *testing.T) {
 	ip := netip.MustParseAddr("1.0.0.1")
 	result := ds.Lookup(ip)
 
-	assert.Contains(t, result.Flags, IPFlagHighRiskASN)
+	assert.Contains(t, result.Flags, IPFlagHighRisk)
+	assert.Equal(t, &HighRiskInfo{ASN: true}, result.HighRisk)
+}
+
+func TestLookup_HighRiskSubnet(t *testing.T) {
+	ds := newTestDataset()
+	subnet := netip.MustParsePrefix("1.10.16.0/20")
+	ds.highRiskSubnets.Insert(subnet, subnet)
+
+	result := ds.Lookup(netip.MustParseAddr("1.10.16.1"))
+
+	assert.Equal(t, []IPFlag{IPFlagHighRisk}, result.Flags)
+	assert.Equal(t, &HighRiskInfo{Subnet: subnet}, result.HighRisk)
+}
+
+func TestLookup_HighRiskSubnetAndASNDROP(t *testing.T) {
+	ds := newTestDataset()
+	subnet := netip.MustParsePrefix("1.0.0.0/25")
+	ds.highRiskSubnets.Insert(subnet, subnet)
+	ds.prefixes.Insert(netip.MustParsePrefix("1.0.0.0/24"), 0)
+	ds.prefixEntries = append(ds.prefixEntries, prefixEntry{asn: 14618})
+	ds.asns[14618] = asnEntry{isSpamhausASNDROP: true}
+
+	result := ds.Lookup(netip.MustParseAddr("1.0.0.1"))
+
+	assert.Equal(t, []IPFlag{IPFlagHighRisk}, result.Flags)
+	assert.Equal(t, &HighRiskInfo{Subnet: subnet, ASNDROP: true}, result.HighRisk)
+}
+
+func TestLookup_NotHighRiskLeavesInfoNil(t *testing.T) {
+	ds := newTestDataset()
+	subnet := netip.MustParsePrefix("1.10.16.0/20")
+	ds.highRiskSubnets.Insert(subnet, subnet)
+
+	result := ds.Lookup(netip.MustParseAddr("8.8.8.8"))
+
+	assert.NotContains(t, result.Flags, IPFlagHighRisk)
+	assert.Nil(t, result.HighRisk)
 }
 
 func TestLookup_PossibleDatacenterFromASN(t *testing.T) {

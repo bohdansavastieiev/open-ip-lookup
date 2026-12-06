@@ -284,7 +284,8 @@ func TestLookup_MaxMindASNAppliesMetadataFlags(t *testing.T) {
 	assert.Equal(t, "TEST-AS", result.ASN.Handle)
 	assert.Equal(t, "Test Hosting Limited", result.ASN.Description)
 	assert.Contains(t, result.Flags, IPFlagPossibleDatacenter)
-	assert.Contains(t, result.Flags, IPFlagHighRiskASN)
+	assert.Contains(t, result.Flags, IPFlagHighRisk)
+	assert.Equal(t, &HighRiskInfo{ASN: true}, result.HighRisk)
 }
 
 func TestLookup_MaxMindASNPossibleDatacenterSkippedWhenDatacenter(t *testing.T) {

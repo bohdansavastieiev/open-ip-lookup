@@ -23,6 +23,79 @@ func TestBuildASNMap_SetsHighRiskASN(t *testing.T) {
 	assert.False(t, b.ds.asns[15169].isHighRisk)
 }
 
+func TestBuildASNMap_SpamhausASNDROPAddsMissingASN(t *testing.T) {
+	b := newTestBuilder()
+	b.snap = snapshot{
+		source.IPVerseASMetadataAll: map[ASN]ipverseASMetadataRecord{
+			13335: {ASN: 13335, Metadata: ipverseASMetadata{Handle: "test-handle"}},
+		},
+		source.SpamhausASNDROP: spamhausASNs{asns: []ASN{13335, 64500}, meta: spamhausMeta{timestamp: 1}},
+	}
+	b.buildASNMap()
+
+	assert.Equal(t, asnEntry{handle: "test-handle", isSpamhausASNDROP: true}, b.ds.asns[13335])
+	assert.Equal(t, asnEntry{isSpamhausASNDROP: true}, b.ds.asns[64500])
+}
+
+func TestBuildHighRiskSubnets_PreservesAllSpamhausDatesAndCopyrights(t *testing.T) {
+	v4 := netip.MustParsePrefix("1.10.16.0/20")
+	v6 := netip.MustParsePrefix("2a07:6800::/29")
+	b := newTestBuilder()
+	b.snap = snapshot{
+		source.SpamhausDROPV4: spamhausPrefixes{
+			prefixes: []netip.Prefix{v4, v4},
+			meta:     spamhausMeta{copyright: "(c) 2026 Spamhaus", timestamp: 1796489804},
+		},
+		source.SpamhausDROPV6: spamhausPrefixes{
+			prefixes: []netip.Prefix{v6},
+			meta:     spamhausMeta{copyright: "(c) 2025 Spamhaus", timestamp: 1796394404},
+		},
+		source.SpamhausASNDROP: spamhausASNs{
+			asns: []ASN{210644},
+			meta: spamhausMeta{copyright: "(c) 2026 Spamhaus", timestamp: 1796570804},
+		},
+	}
+	b.buildASNMap()
+	b.buildHighRiskSubnets()
+	b.setSpamhausAttribution()
+
+	got, ok := b.ds.highRiskSubnets.Lookup(netip.MustParseAddr("1.10.16.1"))
+	require.True(t, ok)
+	assert.Equal(t, v4, got)
+	got, ok = b.ds.highRiskSubnets.Lookup(netip.MustParseAddr("2a07:6800::1"))
+	require.True(t, ok)
+	assert.Equal(t, v6, got)
+	assert.Equal(t, &SpamhausAttribution{
+		Copyright: "(c) 2026 Spamhaus; (c) 2025 Spamhaus",
+		Date:      "IPv4 2026-12-05, IPv6 2026-12-04, ASN 2026-12-06",
+	}, b.ds.SpamhausAttribution())
+}
+
+func TestSetSpamhausAttribution_UsesSingleDateWhenMatching(t *testing.T) {
+	b := newTestBuilder()
+	b.snap = snapshot{
+		source.SpamhausDROPV4: spamhausPrefixes{
+			meta: spamhausMeta{copyright: "(c) 2026 Spamhaus", timestamp: 1796489804},
+		},
+		source.SpamhausASNDROP: spamhausASNs{
+			meta: spamhausMeta{copyright: "(c) 2026 Spamhaus", timestamp: 1796489804},
+		},
+	}
+	b.setSpamhausAttribution()
+
+	assert.Equal(t, &SpamhausAttribution{
+		Copyright: "(c) 2026 Spamhaus",
+		Date:      "2026-12-05",
+	}, b.ds.SpamhausAttribution())
+}
+
+func TestSetSpamhausAttribution_NilWithoutSpamhausSources(t *testing.T) {
+	b := newTestBuilder()
+	b.setSpamhausAttribution()
+
+	assert.Nil(t, b.ds.SpamhausAttribution())
+}
+
 func TestBuildASNMap_SetsIsDC(t *testing.T) {
 	b := newTestBuilder()
 	snap := snapshot{

@@ -114,6 +114,53 @@ func TestBuildIPInfo_ScannerJSON(t *testing.T) {
 	}
 }
 
+func TestBuildIPInfo_HighRisk(t *testing.T) {
+	asn := &dataset.ASNInfo{ASN: 64500}
+	subnet := netip.MustParsePrefix("1.2.3.0/24")
+	tests := []struct {
+		name     string
+		highRisk *dataset.HighRiskInfo
+		want     []string
+	}{
+		{name: "not high risk"},
+		{
+			name:     "subnet",
+			highRisk: &dataset.HighRiskInfo{Subnet: subnet},
+			want:     []string{"Hijacked or abusive subnet (1.2.3.0/24)"},
+		},
+		{
+			name:     "Spamhaus ASN-DROP",
+			highRisk: &dataset.HighRiskInfo{ASNDROP: true},
+			want:     []string{"Hijacked or abusive ASN (AS64500)"},
+		},
+		{
+			name:     "legacy high-risk ASN",
+			highRisk: &dataset.HighRiskInfo{ASN: true},
+			want:     []string{"High-risk ASN (AS64500)"},
+		},
+		{
+			name:     "subnet and ASN-DROP",
+			highRisk: &dataset.HighRiskInfo{Subnet: subnet, ASNDROP: true, ASN: true},
+			want: []string{
+				"Hijacked or abusive subnet (1.2.3.0/24)",
+				"Hijacked or abusive ASN (AS64500)",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			info := buildIPInfo(netip.MustParseAddr("1.2.3.4"), dataset.IPResult{
+				Kind:     dataset.IPKindRoutable,
+				ASN:      asn,
+				HighRisk: tt.highRisk,
+			})
+
+			assert.Equal(t, tt.want, info.HighRisk)
+		})
+	}
+}
+
 func TestBuildEntry_ASNZeroReturnsNoASN(t *testing.T) {
 	entry := buildEntry(netip.MustParseAddr("1.2.3.4"), 1, dataset.IPResult{
 		ASN: &dataset.ASNInfo{ASN: 0},

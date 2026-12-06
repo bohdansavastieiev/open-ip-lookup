@@ -1799,7 +1799,7 @@ function signalDetails(row) {
 
 function signalPairs(row) {
 	return [
-		detailPair("Flags", flagsDetail(row.flags)),
+		detailPair("Flags", multilineDetail(row.flags)),
 		...providerSignalPairs(row),
 	];
 }
@@ -1812,20 +1812,21 @@ function providerSignalPairs(row) {
 		detailPair("Cloud region", entry.cloud?.region),
 		detailPair("VPN provider", entry.vpnProvider),
 		detailPair("Scanner", entry.scanner),
+		detailPair("High risk", multilineDetail(entry.highRisk)),
 	];
 }
 
-function flagsDetail(flags) {
-	if (flags.length === 0) {
+function multilineDetail(lines = []) {
+	if (lines.length === 0) {
 		return "";
 	}
 
 	const fragment = document.createDocumentFragment();
-	for (const [index, flag] of flags.entries()) {
+	for (const [index, line] of lines.entries()) {
 		if (index > 0) {
 			fragment.appendChild(document.createElement("br"));
 		}
-		fragment.appendChild(document.createTextNode(flag));
+		fragment.appendChild(document.createTextNode(line));
 	}
 	return fragment;
 }
