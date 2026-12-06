@@ -1,6 +1,8 @@
 package update
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -630,6 +632,56 @@ func TestUpdateSources_InvalidOpenFiltersArchiveKeepsArtifactAndETag(t *testing.
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, "etag-1", saved.Sources[source.OpenFiltersInternetScanners].ETag)
+}
+
+func TestUpdateSources_InvalidIPLocateZipKeepsArtifactAndETag(t *testing.T) {
+	lfsPointer := "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12912661\n"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", "etag-2")
+		_, _ = w.Write([]byte(lfsPointer))
+	}))
+	defer server.Close()
+
+	dataDir := t.TempDir()
+	u := newTestUpdater(dataDir, source.IPLocateIPToASN, server.URL)
+	def := source.DefinitionFor(source.IPLocateIPToASN)
+	path := filepath.Join(dataDir, def.LocalBaseName)
+	var previous bytes.Buffer
+	zw := zip.NewWriter(&previous)
+	w, err := zw.Create("ip-to-asn.csv")
+	require.NoError(t, err)
+	_, err = w.Write([]byte("network,asn,country_code,name,org,domain\n" +
+		"1.0.0.0/24,64500,US,N,O,example.com\n"))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	require.NoError(t, os.WriteFile(path, previous.Bytes(), 0o600))
+	recent := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	s := state{
+		SyncSchedule: futureSyncSchedule(),
+		Sources: map[source.ID]sourceState{source.IPLocateIPToASN: {
+			HasLocalArtifact: true,
+			ETag:             "etag-1",
+			LastCheckedAt:    recent,
+			LastSuccessAt:    recent,
+			LastDownloadedAt: recent,
+		}},
+	}
+
+	event, err := u.updateSources(
+		context.Background(),
+		SyncScopePartial,
+		[]source.ID{source.IPLocateIPToASN},
+		&s,
+		nil,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, []source.ID{source.IPLocateIPToASN}, event.Failed)
+	assert.Equal(t, []source.ID{source.IPLocateIPToASN}, event.Available)
+	assert.Equal(t, "etag-1", s.Sources[source.IPLocateIPToASN].ETag)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, previous.Bytes(), data)
 }
 
 func TestUpdateSources_ReportsStaleSourceOnce(t *testing.T) {

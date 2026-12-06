@@ -365,6 +365,33 @@ func TestLookup_IPverseMetadataInASNInfo(t *testing.T) {
 	assert.Equal(t, "test-role", result.ASN.NetworkRole)
 }
 
+func TestLookup_IPLocateDomainInASNInfo(t *testing.T) {
+	ds := newTestDataset()
+	pfx := netip.MustParsePrefix("1.0.0.0/24")
+	ds.prefixes.Insert(pfx, 0)
+	ds.prefixEntries = append(ds.prefixEntries, prefixEntry{asn: 13335})
+	ds.asns[13335] = asnEntry{handle: "test-handle", domain: "cloudflare.com"}
+
+	result := ds.Lookup(netip.MustParseAddr("1.0.0.1"))
+
+	require.NotNil(t, result.ASN)
+	assert.Equal(t, "test-handle", result.ASN.Handle)
+	assert.Equal(t, "cloudflare.com", result.ASN.Domain)
+}
+
+func TestLookup_MaxMindASNFallbackKeepsHandleAndAddsIPLocateDomain(t *testing.T) {
+	ds := newTestDataset()
+	ds.asnReader = createTestASNReader(t)
+	ds.asns[99999] = asnEntry{domain: "example.com"}
+
+	result := ds.Lookup(netip.MustParseAddr("8.8.8.8"))
+
+	require.NotNil(t, result.ASN)
+	assert.Equal(t, ASN(99999), result.ASN.ASN)
+	assert.Equal(t, "test-asn-org", result.ASN.Handle)
+	assert.Equal(t, "example.com", result.ASN.Domain)
+}
+
 func TestLookup_UnallocatedEarlyExitSkipsCloudAndASN(t *testing.T) {
 	ds := newTestDataset()
 	pfx := netip.MustParsePrefix("10.0.0.0/8")

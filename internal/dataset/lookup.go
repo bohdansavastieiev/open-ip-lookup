@@ -38,6 +38,7 @@ type ASNInfo struct {
 	CountryISO  string
 	Category    string
 	NetworkRole string
+	Domain      string
 	Network     netip.Prefix
 }
 
@@ -178,6 +179,7 @@ func (d *Dataset) mergeASNInfo(info *ASNInfo, allFlags *IPFlag, possibleDatacent
 	info.CountryISO = entry.countryCode
 	info.Category = entry.category
 	info.NetworkRole = entry.networkRole
+	info.Domain = entry.domain
 
 	if entry.isDatacenter {
 		*allFlags |= IPFlagDatacenter

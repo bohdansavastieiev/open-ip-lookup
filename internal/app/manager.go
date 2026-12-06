@@ -27,11 +27,11 @@ type Manager struct {
 	logger   *slog.Logger
 	notifier *notify.Notifier
 
-	mu         sync.RWMutex
-	dataset    *dataset.Dataset
-	hasMaxMind bool
-	hasX4BNet  bool
-	shares     *share.Store
+	mu          sync.RWMutex
+	dataset     *dataset.Dataset
+	hasMaxMind  bool
+	hasIPLocate bool
+	shares      *share.Store
 
 	sanctionsNoticeUntil time.Time
 	skippedSources       map[source.ID]error
@@ -92,8 +92,9 @@ func (m *Manager) Run(ctx context.Context) error {
 			}
 
 			if srv != nil {
-				hasMaxMind, hasX4BNet := hasMaxMindSources(event.Available), hasX4BNetSources(event.Available)
-				if err := m.switchDataset(ds, hasMaxMind, hasX4BNet); err != nil {
+				hasMaxMind := hasMaxMindSources(event.Available)
+				hasIPLocate := hasIPLocateSources(event.Available)
+				if err := m.switchDataset(ds, hasMaxMind, hasIPLocate); err != nil {
 					return errors.Join(err, m.shutdownServer(srv), m.Close())
 				}
 				continue
@@ -101,7 +102,7 @@ func (m *Manager) Run(ctx context.Context) error {
 
 			m.dataset = ds
 			m.hasMaxMind = hasMaxMindSources(event.Available)
-			m.hasX4BNet = hasX4BNetSources(event.Available)
+			m.hasIPLocate = hasIPLocateSources(event.Available)
 			srv, err = server.New(m.cfg.Server, m, m.logger)
 			if err != nil {
 				_ = ds.Close()
@@ -225,14 +226,14 @@ func shouldKeepServingAfterLoadError(serverStarted bool) bool {
 	return serverStarted
 }
 
-func (m *Manager) switchDataset(ds *dataset.Dataset, hasMaxMind bool, hasX4BNet bool) error {
+func (m *Manager) switchDataset(ds *dataset.Dataset, hasMaxMind bool, hasIPLocate bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	old := m.dataset
 	m.dataset = ds
 	m.hasMaxMind = hasMaxMind
-	m.hasX4BNet = hasX4BNet
+	m.hasIPLocate = hasIPLocate
 
 	return old.Close()
 }
@@ -244,11 +245,11 @@ func (m *Manager) HasMaxMind() bool {
 	return m.hasMaxMind
 }
 
-func (m *Manager) HasX4BNet() bool {
+func (m *Manager) HasIPLocate() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return m.hasX4BNet
+	return m.hasIPLocate
 }
 
 func (m *Manager) ShowSanctionsNotice() bool {
@@ -316,11 +317,11 @@ func hasMaxMindSources(available []source.ID) bool {
 	return false
 }
 
-func hasX4BNetSources(available []source.ID) bool {
+func hasIPLocateSources(available []source.ID) bool {
 	for _, id := range available {
 		switch id {
 		case source.X4bnetListsVPNVPNIPv4, source.X4bnetListsVPNDatacenterIPv4,
-			source.X4bnetListsVPNVPNIPv6, source.X4bnetListsVPNDatacenterIPv6:
+			source.X4bnetListsVPNVPNIPv6, source.X4bnetListsVPNDatacenterIPv6, source.IPLocateIPToASN:
 			return true
 		}
 	}

@@ -38,7 +38,8 @@
             "misp_warninglists_shadowserver",
             "misp_warninglists_coalition",
             "misp_warninglists_circl",
-            "misp_warninglists_internetcleanup"
+            "misp_warninglists_internetcleanup",
+            "iplocate_ip-to-asn"
         ]
     }
 }

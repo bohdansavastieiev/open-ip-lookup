@@ -4,7 +4,7 @@ import "net/http"
 
 type templateData struct {
 	HasMaxMind          bool
-	HasX4BNet           bool
+	HasIPLocate         bool
 	MaxLookupBodyBytes  int
 	ShowSanctionsNotice bool
 }
@@ -12,7 +12,7 @@ type templateData struct {
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	data := templateData{
 		HasMaxMind:          s.service.HasMaxMind(),
-		HasX4BNet:           s.service.HasX4BNet(),
+		HasIPLocate:         s.service.HasIPLocate(),
 		MaxLookupBodyBytes:  maxLookupBodyBytes,
 		ShowSanctionsNotice: s.service.ShowSanctionsNotice(),
 	}

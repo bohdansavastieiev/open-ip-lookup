@@ -65,6 +65,7 @@ type ASN struct {
 	Country        string   `json:"country,omitempty"`
 	Category       string   `json:"category,omitempty"`
 	NetworkRole    string   `json:"networkRole,omitempty"`
+	Domain         string   `json:"domain,omitempty"`
 	Network        *Network `json:"network,omitempty"`
 }
 
@@ -151,6 +152,7 @@ func buildIPInfo(ip netip.Addr, r dataset.IPResult) IPInfo {
 			Country:        r.ASN.Country,
 			Category:       humanize(r.ASN.Category),
 			NetworkRole:    humanize(r.ASN.NetworkRole),
+			Domain:         r.ASN.Domain,
 			Network:        networkInfo(r.ASN.Network),
 		}
 	}

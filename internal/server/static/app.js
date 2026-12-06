@@ -780,6 +780,7 @@ function clientIPGroups(row) {
 	groups.push(detailGroup("Network", [
 		detailPair("ASN", row.asn),
 		detailPair("Organization", row.organization),
+		detailPair("Domain", entry.asn?.domain),
 		detailPair("Registry handle", entry.asn?.registryHandle),
 		detailPair("ASN country", entry.asn?.country),
 		detailPair("Category", entry.asn?.category),
@@ -1776,6 +1777,7 @@ function detailGroups(row) {
 	groups.push(detailGroup("Network", [
 		detailPair("ASN", row.asn),
 		detailPair("Organization", row.organization),
+		detailPair("Domain", entry.asn?.domain),
 		detailPair("Registry handle", entry.asn?.registryHandle),
 		detailPair("ASN country", entry.asn?.country),
 		detailPair("Category", entry.asn?.category),

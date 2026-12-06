@@ -51,6 +51,7 @@ const (
 	MISPWarninglistsCoalition       ID = "misp_warninglists_coalition"
 	MISPWarninglistsCIRCL           ID = "misp_warninglists_circl"
 	MISPWarninglistsInternetCleanup ID = "misp_warninglists_internetcleanup"
+	IPLocateIPToASN                 ID = "iplocate_ip-to-asn"
 )
 
 const (
@@ -365,6 +366,16 @@ var allDefinitions = []Definition{
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
 		staleInterval:    none,
+	},
+	{
+		ID:               IPLocateIPToASN,
+		LocalBaseName:    "iplocate_ip-to-asn.csv.zip",
+		URL:              "https://media.githubusercontent.com/media/iplocate/ip-address-databases/main/ip-to-asn/ip-to-asn.csv.zip",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    thirtyDays,
 	},
 }
 

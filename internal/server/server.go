@@ -57,7 +57,7 @@ type Server struct {
 
 type service interface {
 	HasMaxMind() bool
-	HasX4BNet() bool
+	HasIPLocate() bool
 	ShowSanctionsNotice() bool
 	Report(string) *report.Report
 	LookupIP(netip.Addr) report.IPInfo

@@ -72,6 +72,14 @@ func (b *builder) buildASNMap() {
 		}
 	}
 
+	if entry, ok := b.snap[source.IPLocateIPToASN]; ok {
+		for asn, domain := range entry.(map[ASN]string) {
+			e := b.ds.asns[asn]
+			e.domain = domain
+			b.ds.asns[asn] = e
+		}
+	}
+
 	if entry, ok := b.snap[source.UmkusIPIndexASNDCs]; ok {
 		for _, asn := range entry.([]ASN) {
 			e := b.ds.asns[asn]

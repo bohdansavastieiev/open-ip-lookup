@@ -86,6 +86,7 @@ func sourceLoaders(logger *slog.Logger) map[source.ID]loadFunc {
 		source.UmkusIPIndexASNDCs:              loadSourceEntry(loadUmkusASNDCs),
 		source.IPVerseASIPBlocksAll:            loadSourceEntry(loadIPVerseASBlocks),
 		source.IPVerseASMetadataAll:            loadSourceEntry(loadIPVerseASMetadata),
+		source.IPLocateIPToASN:                 loadSourceEntry(loadIPLocateASNDomains),
 		source.OpenFiltersInternetScanners:     loadSourceEntry(loadOpenFiltersScanners),
 		source.MISPWarninglistsShadowserver:    loadSourceEntry(loadMISPWarninglistPrefixes),
 		source.MISPWarninglistsCoalition:       loadSourceEntry(loadMISPWarninglistPrefixes),

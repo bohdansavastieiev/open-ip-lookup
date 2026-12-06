@@ -20,7 +20,7 @@ import (
 
 type fakeLookupService struct {
 	hasMaxMind        bool
-	hasX4BNet         bool
+	hasIPLocate       bool
 	report            *report.Report
 	ipInfo            report.IPInfo
 	createdShare      share.Created
@@ -41,8 +41,8 @@ func (s *fakeLookupService) HasMaxMind() bool {
 	return s.hasMaxMind
 }
 
-func (s *fakeLookupService) HasX4BNet() bool {
-	return s.hasX4BNet
+func (s *fakeLookupService) HasIPLocate() bool {
+	return s.hasIPLocate
 }
 
 func (s *fakeLookupService) ShowSanctionsNotice() bool {
@@ -98,19 +98,19 @@ func TestHome_RendersMaxMindAttributionWhenAvailable(t *testing.T) {
 	}
 }
 
-func TestHome_RendersIPLocateAttributionWhenX4BNetAvailable(t *testing.T) {
+func TestHome_RendersIPLocateAttributionWhenIPLocateAvailable(t *testing.T) {
 	tests := []struct {
-		name      string
-		hasX4BNet bool
-		want      bool
+		name        string
+		hasIPLocate bool
+		want        bool
 	}{
-		{name: "with X4BNet", hasX4BNet: true, want: true},
-		{name: "without X4BNet", hasX4BNet: false, want: false},
+		{name: "with IPLocate", hasIPLocate: true, want: true},
+		{name: "without IPLocate", hasIPLocate: false, want: false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := &fakeLookupService{hasX4BNet: tt.hasX4BNet}
+			svc := &fakeLookupService{hasIPLocate: tt.hasIPLocate}
 			srv := newTestServer(t, svc)
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			res := httptest.NewRecorder()

@@ -59,6 +59,7 @@ type asnEntry struct {
 	countryCode          string
 	category             string
 	networkRole          string
+	domain               string
 }
 
 type cloudProviderInfo struct {

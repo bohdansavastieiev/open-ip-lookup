@@ -50,6 +50,21 @@ func TestBuildASNMap_MergesMultipleSources(t *testing.T) {
 	assert.False(t, b.ds.asns[14618].isHighRisk)
 }
 
+func TestBuildASNMap_SetsIPLocateDomain(t *testing.T) {
+	b := newTestBuilder()
+	b.snap = snapshot{
+		source.IPVerseASMetadataAll: map[ASN]ipverseASMetadataRecord{
+			13335: {ASN: 13335, Metadata: ipverseASMetadata{Handle: "test-handle"}},
+		},
+		source.IPLocateIPToASN: map[ASN]string{13335: "cloudflare.com", 64500: "example.com"},
+	}
+	b.buildASNMap()
+
+	assert.Equal(t, "test-handle", b.ds.asns[13335].handle)
+	assert.Equal(t, "cloudflare.com", b.ds.asns[13335].domain)
+	assert.Equal(t, "example.com", b.ds.asns[64500].domain)
+}
+
 func TestBuildBogonTable_AddsBogon(t *testing.T) {
 	b := newTestBuilder()
 	pfx := netip.MustParsePrefix("10.0.0.0/8")

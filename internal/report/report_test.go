@@ -157,6 +157,34 @@ func TestBuildEntry_ASNOrganizationFallsBackToHandle(t *testing.T) {
 	assert.Empty(t, entry.ASN.RegistryHandle)
 }
 
+func TestBuildEntry_ASNDomainJSON(t *testing.T) {
+	tests := []struct {
+		name   string
+		domain string
+	}{
+		{name: "with domain", domain: "example.com"},
+		{name: "without domain"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			entry := buildEntry(netip.MustParseAddr("1.2.3.4"), 1, dataset.IPResult{
+				ASN: &dataset.ASNInfo{ASN: 64500, Domain: tt.domain},
+			})
+
+			data, err := json.Marshal(entry.ASN)
+			require.NoError(t, err)
+			var got map[string]any
+			require.NoError(t, json.Unmarshal(data, &got))
+			if tt.domain == "" {
+				assert.NotContains(t, got, "domain")
+			} else {
+				assert.Equal(t, tt.domain, got["domain"])
+			}
+		})
+	}
+}
+
 func TestBuildEntry_ASNNetworkIncludesRange(t *testing.T) {
 	entry := buildEntry(netip.MustParseAddr("2001:db8::1"), 1, dataset.IPResult{
 		ASN: &dataset.ASNInfo{

@@ -64,6 +64,7 @@ The application aggregates data from the following public sources. If you use th
 | **Team Cymru** | [IPv4 & IPv6 Full Bogons](https://www.team-cymru.com/bogons/) | Free to Use |
 | **IPverse** | [AS IP Blocks](https://github.com/ipverse/as-ip-blocks), [Metadata](https://github.com/ipverse/as-metadata) | CC0 1.0 Universal |
 | **X4BNet** | [VPN & Datacenter IPv4 & IPv6](https://github.com/X4BNet/lists_vpn) | MIT; includes [IPLocate.io](https://www.iplocate.io) data under CC BY-SA 4.0 |
+| **IPLocate** | [IP to ASN](https://github.com/iplocate/ip-address-databases) | CC BY-SA 4.0; data by [IPLocate.io](https://www.iplocate.io) |
 | **az0** | [VPN IPs & Hostnames](https://github.com/az0/vpn_ip) | GPL-3.0 |
 | **tobilg** | [Cloud Provider IPs](https://github.com/tobilg/public-cloud-provider-ip-ranges) | MIT |
 | **rezmoss** | [Cloud Provider IPs](https://github.com/rezmoss/cloud-provider-ip-addresses) | CC0 1.0 Universal |
