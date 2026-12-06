@@ -32,7 +32,9 @@ type Dataset struct {
 
 	// publicProxyLastSeen maps a monosans proxy exit address to the UTC day it was last listed.
 	publicProxyLastSeen map[netip.Addr]time.Time
-	now                 func() time.Time
+	// cinsLastSeen maps a CINS Army address to the UTC day it was last listed.
+	cinsLastSeen map[netip.Addr]time.Time
+	now          func() time.Time
 
 	cloudProviders []cloudProviderInfo
 	vpnProviders   []string

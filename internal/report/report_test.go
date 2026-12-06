@@ -137,6 +137,7 @@ func TestBuildIPInfo_PublicProxyLastSeenJSON(t *testing.T) {
 func TestBuildIPInfo_HighRisk(t *testing.T) {
 	asn := &dataset.ASNInfo{ASN: 64500}
 	subnet := netip.MustParsePrefix("1.2.3.0/24")
+	cinsLastSeen := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name     string
 		highRisk *dataset.HighRiskInfo
@@ -164,6 +165,19 @@ func TestBuildIPInfo_HighRisk(t *testing.T) {
 			want: []string{
 				"Hijacked or abusive subnet (1.2.3.0/24)",
 				"Hijacked or abusive ASN (AS64500)",
+			},
+		},
+		{
+			name:     "CINS Army",
+			highRisk: &dataset.HighRiskInfo{CINSArmyLastSeen: cinsLastSeen},
+			want:     []string{"Recent malicious activity (last seen 2026-12-01)"},
+		},
+		{
+			name:     "subnet and CINS Army",
+			highRisk: &dataset.HighRiskInfo{Subnet: subnet, CINSArmyLastSeen: cinsLastSeen},
+			want: []string{
+				"Hijacked or abusive subnet (1.2.3.0/24)",
+				"Recent malicious activity (last seen 2026-12-01)",
 			},
 		},
 	}

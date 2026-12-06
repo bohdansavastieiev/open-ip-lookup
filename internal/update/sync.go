@@ -32,6 +32,15 @@ const (
 
 var errUnsupportedSourceUpdate = errors.New("unsupported source update")
 
+// rollingMergeFunc folds a raw download into a rolling local "<ip>\t<YYYY-MM-DD>" file and reports
+// whether a corrupt existing history had to be rebuilt.
+type rollingMergeFunc func(rawPath, existingPath, outPath string, now time.Time) (bool, error)
+
+var rollingMergers = map[source.ID]rollingMergeFunc{
+	source.MonosansProxyList: dataset.MergeMonosansProxies,
+	source.CINSArmy:          dataset.MergeCINSArmy,
+}
+
 func (u *Updater) updateSources(
 	ctx context.Context,
 	scope SyncScope,
@@ -66,17 +75,17 @@ func (u *Updater) updateSources(
 		definition := result.definition
 		if result.update.changed {
 			artifactPath := result.update.tempPath
-			if id == source.MonosansProxyList {
+			if merge, ok := rollingMergers[id]; ok {
 				var historyReset bool
-				artifactPath, historyReset, err = mergeMonosansProxies(
-					sourceDataDir, definition, result.update,
+				artifactPath, historyReset, err = mergeRollingDownload(
+					merge, sourceDataDir, definition, result.update,
 				)
 				if err != nil {
 					return SyncEvent{}, errors.Join(err, tx.rollback())
 				}
 				if historyReset {
 					u.logger.Warn(
-						"corrupt monosans rolling history rebuilt from fresh download",
+						"corrupt rolling history rebuilt from fresh download",
 						slog.String("source", string(id)),
 					)
 				}
@@ -161,20 +170,18 @@ func (u *Updater) updateSources(
 	}, nil
 }
 
-// mergeMonosansProxies folds the downloaded proxies.json into the rolling local file and returns the
-// merged file to promote in its place. The download stays in place for cleanupRefreshTemps, and its
-// hash and ETag stay the source state, so an unchanged upstream list does not refresh last-seen days.
-func mergeMonosansProxies(
+// mergeRollingDownload folds the download into the rolling local file and returns the merged file to
+// promote in its place. The download stays in place for cleanupRefreshTemps, and its hash and ETag stay
+// the source state, so an unchanged upstream list does not refresh last-seen days.
+func mergeRollingDownload(
+	merge rollingMergeFunc,
 	dataDir string,
 	definition source.Definition,
 	update sourceUpdateResult,
 ) (string, bool, error) {
 	mergedPath := update.tempPath + ".merged"
 	existingPath := sourceLocalPath(dataDir, definition.LocalBaseName)
-	downloadedAt := update.state.LastDownloadedAt
-	historyReset, err := dataset.MergeMonosansProxies(
-		update.tempPath, existingPath, mergedPath, downloadedAt,
-	)
+	historyReset, err := merge(update.tempPath, existingPath, mergedPath, update.state.LastDownloadedAt)
 	if err != nil {
 		_ = os.Remove(mergedPath)
 		return "", false, fmt.Errorf("merge source %q: %w", definition.ID, err)

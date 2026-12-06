@@ -193,6 +193,10 @@ func highRiskReasons(r dataset.IPResult) []string {
 	} else if r.HighRisk.ASN {
 		reasons = append(reasons, "High-risk ASN (AS"+strconv.FormatUint(uint64(r.ASN.ASN), 10)+")")
 	}
+	if !r.HighRisk.CINSArmyLastSeen.IsZero() {
+		lastSeen := r.HighRisk.CINSArmyLastSeen.UTC().Format("2006-01-02")
+		reasons = append(reasons, "Recent malicious activity (last seen "+lastSeen+")")
+	}
 	return reasons
 }
 

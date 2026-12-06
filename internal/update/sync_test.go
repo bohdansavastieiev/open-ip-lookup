@@ -824,6 +824,170 @@ func TestUpdateSources_CorruptMonosansHistoryRebuildsAndKeepsOtherSources(t *tes
 	}
 }
 
+func TestUpdateSources_CINSArmyMergesRefreshesKeepsAndPrunes(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", "etag-2")
+		_, _ = w.Write([]byte("192.0.2.1\n203.0.113.7\n"))
+	}))
+	defer server.Close()
+
+	dataDir := t.TempDir()
+	u := newTestUpdater(dataDir, source.CINSArmy, server.URL)
+	path := filepath.Join(dataDir, source.DefinitionFor(source.CINSArmy).LocalBaseName)
+	now := time.Now().UTC()
+	day := func(ageDays int) string {
+		return now.AddDate(0, 0, -ageDays).Format(time.DateOnly)
+	}
+	keptDay := day(5)
+	previous := "192.0.2.1\t" + day(10) + "\n192.0.2.50\t" + keptDay + "\n192.0.2.60\t" + day(20) + "\n"
+	require.NoError(t, os.WriteFile(path, []byte(previous), 0o600))
+	s := state{
+		SyncSchedule: futureSyncSchedule(),
+		Sources:      map[source.ID]sourceState{source.CINSArmy: {HasLocalArtifact: true, ETag: "etag-1"}},
+	}
+
+	ids := []source.ID{source.CINSArmy}
+	event, err := u.updateSources(context.Background(), SyncScopePartial, ids, &s, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, []source.ID{source.CINSArmy}, event.Refreshed)
+	assert.Equal(t, "etag-2", s.Sources[source.CINSArmy].ETag)
+	today := s.Sources[source.CINSArmy].LastDownloadedAt.Format(time.DateOnly)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "192.0.2.1\t"+today+"\n192.0.2.50\t"+keptDay+"\n203.0.113.7\t"+today+"\n", string(data))
+}
+
+func TestUpdateSources_CINSArmyUnchangedKeepsLastSeenDays(t *testing.T) {
+	const body = "192.0.2.1\n"
+	tests := []struct {
+		name   string
+		second http.HandlerFunc
+	}{
+		{name: "not modified", second: func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "etag-1", r.Header.Get("If-None-Match"))
+			w.WriteHeader(http.StatusNotModified)
+		}},
+		{name: "same content", second: func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("ETag", "etag-2")
+			_, _ = w.Write([]byte(body))
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var reqs atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if reqs.Add(1) == 1 {
+					w.Header().Set("ETag", "etag-1")
+					_, _ = w.Write([]byte(body))
+					return
+				}
+				tt.second(w, r)
+			}))
+			defer server.Close()
+
+			dataDir := t.TempDir()
+			u := newTestUpdater(dataDir, source.CINSArmy, server.URL)
+			ids := []source.ID{source.CINSArmy}
+			firstState := state{
+				SyncSchedule: futureSyncSchedule(),
+				Sources:      map[source.ID]sourceState{},
+			}
+			first, err := u.updateSources(context.Background(), SyncScopePartial, ids, &firstState, nil)
+			require.NoError(t, err)
+			require.Equal(t, []source.ID{source.CINSArmy}, first.Refreshed)
+
+			s, ok, err := loadLocalState(dataDir)
+			require.NoError(t, err)
+			require.True(t, ok)
+			downloadedAt := s.Sources[source.CINSArmy].LastDownloadedAt
+
+			path := filepath.Join(dataDir, source.DefinitionFor(source.CINSArmy).LocalBaseName)
+			older := "192.0.2.1\t" + time.Now().UTC().AddDate(0, 0, -3).Format(time.DateOnly) + "\n"
+			require.NoError(t, os.WriteFile(path, []byte(older), 0o600))
+
+			event, err := u.updateSources(context.Background(), SyncScopePartial, ids, &s, nil)
+
+			require.NoError(t, err)
+			assert.Empty(t, event.Refreshed)
+			assert.Empty(t, event.Failed)
+			assert.Equal(t, downloadedAt, s.Sources[source.CINSArmy].LastDownloadedAt)
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, older, string(data))
+		})
+	}
+}
+
+func TestUpdateSources_InvalidCINSArmyBodyKeepsRollingFile(t *testing.T) {
+	bodies := []string{"<html>maintenance</html>", "", "192.0.2.0/24\n", "fe80::1%x\t2099-01-01\n"}
+	for _, body := range bodies {
+		t.Run(body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("ETag", "etag-2")
+				_, _ = w.Write([]byte(body))
+			}))
+			defer server.Close()
+
+			dataDir := t.TempDir()
+			u := newTestUpdater(dataDir, source.CINSArmy, server.URL)
+			path := filepath.Join(dataDir, source.DefinitionFor(source.CINSArmy).LocalBaseName)
+			previous := "192.0.2.1\t2026-12-01\n"
+			require.NoError(t, os.WriteFile(path, []byte(previous), 0o600))
+			s := state{
+				SyncSchedule: futureSyncSchedule(),
+				Sources: map[source.ID]sourceState{
+					source.CINSArmy: {HasLocalArtifact: true, ETag: "etag-1"},
+				},
+			}
+
+			ids := []source.ID{source.CINSArmy}
+			event, err := u.updateSources(context.Background(), SyncScopePartial, ids, &s, nil)
+
+			require.NoError(t, err)
+			assert.Equal(t, []source.ID{source.CINSArmy}, event.Failed)
+			st := s.Sources[source.CINSArmy]
+			assert.Equal(t, "etag-1", st.ETag)
+			assert.Equal(t, errorKindContent, st.ConsecutiveErrors[0].Kind)
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, previous, string(data))
+		})
+	}
+}
+
+func TestUpdateSources_CorruptCINSArmyHistoryRebuildsWithWarning(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", "etag-2")
+		_, _ = w.Write([]byte("203.0.113.7\n"))
+	}))
+	defer server.Close()
+
+	dataDir := t.TempDir()
+	u := newTestUpdater(dataDir, source.CINSArmy, server.URL)
+	var logs bytes.Buffer
+	u.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	path := filepath.Join(dataDir, source.DefinitionFor(source.CINSArmy).LocalBaseName)
+	require.NoError(t, os.WriteFile(path, []byte("192.0.2.1\t2026-12-01\n192.0.2.1\t2026-12-02\n"), 0o600))
+	s := state{
+		SyncSchedule: futureSyncSchedule(),
+		Sources:      map[source.ID]sourceState{source.CINSArmy: {HasLocalArtifact: true, ETag: "etag-1"}},
+	}
+
+	ids := []source.ID{source.CINSArmy}
+	event, err := u.updateSources(context.Background(), SyncScopePartial, ids, &s, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, []source.ID{source.CINSArmy}, event.Refreshed)
+	today := s.Sources[source.CINSArmy].LastDownloadedAt.Format(time.DateOnly)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "203.0.113.7\t"+today+"\n", string(data))
+	assert.Contains(t, logs.String(), "level=WARN")
+	assert.Contains(t, logs.String(), "source=cins_army")
+}
+
 func TestUpdateSources_MinFetchIntervalSkipsShortAndEarlyRetries(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

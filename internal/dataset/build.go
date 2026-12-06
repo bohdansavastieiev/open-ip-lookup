@@ -51,6 +51,7 @@ func build(snap snapshot, logger *slog.Logger) (*Dataset, error) {
 	b.buildHighRiskSubnets()
 	b.setSpamhausAttribution()
 	b.ds.publicProxyLastSeen, _ = b.snap[source.MonosansProxyList].(map[netip.Addr]time.Time)
+	b.ds.cinsLastSeen, _ = b.snap[source.CINSArmy].(map[netip.Addr]time.Time)
 
 	logger.Info("built dataset",
 		slog.Int("asns", len(b.ds.asns)),

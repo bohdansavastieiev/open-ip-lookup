@@ -24,12 +24,14 @@ type IPResult struct {
 	PublicProxyLastSeen time.Time
 }
 
-// HighRiskInfo tells why an IP is high risk: Subnet is the matched Spamhaus DROP prefix, if any, and
-// ASN reports that the IP's ASN is listed as high risk.
+// HighRiskInfo tells why an IP is high risk: Subnet is the matched Spamhaus DROP prefix, if any, ASN
+// reports that the IP's ASN is listed as high risk, and CINSArmyLastSeen is the UTC day CINS Army last
+// listed the IP.
 type HighRiskInfo struct {
-	Subnet  netip.Prefix
-	ASNDROP bool
-	ASN     bool
+	Subnet           netip.Prefix
+	ASNDROP          bool
+	ASN              bool
+	CINSArmyLastSeen time.Time
 }
 
 type SpecialUseInfo struct {
@@ -183,12 +185,20 @@ func (d *Dataset) Lookup(ip netip.Addr) IPResult {
 		highRiskASN = entry.isHighRisk
 		spamhausASNDROP = entry.isSpamhausASNDROP
 	}
-	if highRiskSubnet || spamhausASNDROP || highRiskASN {
+	// A known scanner is expected to show up on CINS Army, so only an unexplained listing counts.
+	var cinsLastSeen time.Time
+	if lastSeen, ok := d.cinsLastSeen[ip]; ok && allFlags&IPFlagScanner == 0 {
+		if ageDays := utcDayDiff(utcDay(d.now()), lastSeen); ageDays >= 0 && ageDays <= cinsRetentionDays {
+			cinsLastSeen = lastSeen
+		}
+	}
+	if highRiskSubnet || spamhausASNDROP || highRiskASN || !cinsLastSeen.IsZero() {
 		allFlags |= IPFlagHighRisk
 		result.HighRisk = &HighRiskInfo{
-			Subnet:  subnet,
-			ASNDROP: spamhausASNDROP,
-			ASN:     highRiskASN,
+			Subnet:           subnet,
+			ASNDROP:          spamhausASNDROP,
+			ASN:              highRiskASN,
+			CINSArmyLastSeen: cinsLastSeen,
 		}
 	}
 

@@ -57,6 +57,7 @@ const (
 	SpamhausDROPV6                  ID = "spamhaus_drop_v6"
 	SpamhausASNDROP                 ID = "spamhaus_asndrop"
 	MonosansProxyList               ID = "monosans_proxy-list"
+	CINSArmy                        ID = "cins_army"
 )
 
 const (
@@ -64,6 +65,7 @@ const (
 	oneDay         = 24 * time.Hour
 	threeDays      = 3 * oneDay
 	sevenDays      = 7 * oneDay
+	fourteenDays   = 14 * oneDay
 	twentyFiveDays = 25 * oneDay
 	thirtyDays     = 30 * oneDay
 	ninetyDays     = 90 * oneDay
@@ -424,6 +426,16 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: thirtyDays,
+		staleInterval:    sevenDays,
+	},
+	{
+		ID:               CINSArmy,
+		LocalBaseName:    "cins_army.tsv",
+		URL:              "https://cinsscore.com/list/ci-badguys.txt",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: fourteenDays,
 		staleInterval:    sevenDays,
 	},
 }

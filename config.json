@@ -43,7 +43,8 @@
             "spamhaus_drop_v4",
             "spamhaus_drop_v6",
             "spamhaus_asndrop",
-            "monosans_proxy-list"
+            "monosans_proxy-list",
+            "cins_army"
         ]
     }
 }
