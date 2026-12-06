@@ -18,12 +18,17 @@ var errInvalidDanIPList = errors.New("dan response is not an IP list")
 var validatedOptionalSources = []source.ID{
 	source.TorProjectExitIPv4,
 	source.TorProjectOnionooDetails,
+	source.OpenFiltersInternetScanners,
+	source.MISPWarninglistsShadowserver,
+	source.MISPWarninglistsCoalition,
+	source.MISPWarninglistsCIRCL,
+	source.MISPWarninglistsInternetCleanup,
 }
 
 // validateHTTPArtifact runs before a download replaces the current file. Required sources are loaded
-// in full, so a broken file never reaches the disk and the dataset can always start. Tor Project
-// sources are loaded in full too, matching the old Dan check. The others are cheap to skip at load
-// time, and parsing their large files twice would cost memory.
+// in full, so a broken file never reaches the disk and the dataset can always start. Tor Project and
+// scanner sources are small, so they are loaded in full too and a broken update keeps the previous
+// file. The others are cheap to skip at load time, and parsing their large files twice would cost memory.
 func validateHTTPArtifact(definition source.Definition, path string) error {
 	switch {
 	case definition.ID == source.DanTorExit || definition.ID == source.DanTorFull:

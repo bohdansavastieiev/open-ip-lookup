@@ -585,6 +585,53 @@ func TestUpdateSources_InvalidTorProjectBodyKeepsArtifactAndValidator(t *testing
 	assert.Equal(t, "192.0.2.1\n", string(data))
 }
 
+func TestUpdateSources_InvalidOpenFiltersArchiveKeepsArtifactAndETag(t *testing.T) {
+	archive := newTestTarGz(t, map[string]string{"internet-scanners-main/cidr/acme_v4.txt": "not-a-prefix\n"})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", "etag-2")
+		_, _ = w.Write(archive)
+	}))
+	defer server.Close()
+
+	dataDir := t.TempDir()
+	u := newTestUpdater(dataDir, source.OpenFiltersInternetScanners, server.URL)
+	def := source.DefinitionFor(source.OpenFiltersInternetScanners)
+	cidrPath := filepath.Join(dataDir, def.LocalBaseName, "internet-scanners-main", "cidr", "acme_v4.txt")
+	require.NoError(t, os.MkdirAll(filepath.Dir(cidrPath), 0o750))
+	require.NoError(t, os.WriteFile(cidrPath, []byte("192.0.2.0/24\n"), 0o600))
+	recent := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	s := state{
+		SyncSchedule: futureSyncSchedule(),
+		Sources: map[source.ID]sourceState{source.OpenFiltersInternetScanners: {
+			HasLocalArtifact: true,
+			ETag:             "etag-1",
+			LastCheckedAt:    recent,
+			LastSuccessAt:    recent,
+			LastDownloadedAt: recent,
+		}},
+	}
+
+	event, err := u.updateSources(
+		context.Background(),
+		SyncScopePartial,
+		[]source.ID{source.OpenFiltersInternetScanners},
+		&s,
+		nil,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, []source.ID{source.OpenFiltersInternetScanners}, event.Failed)
+	assert.Equal(t, []source.ID{source.OpenFiltersInternetScanners}, event.Available)
+	assert.Equal(t, "etag-1", s.Sources[source.OpenFiltersInternetScanners].ETag)
+	data, err := os.ReadFile(cidrPath)
+	require.NoError(t, err)
+	assert.Equal(t, "192.0.2.0/24\n", string(data))
+	saved, ok, err := loadLocalState(dataDir)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "etag-1", saved.Sources[source.OpenFiltersInternetScanners].ETag)
+}
+
 func TestUpdateSources_ReportsStaleSourceOnce(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotModified)

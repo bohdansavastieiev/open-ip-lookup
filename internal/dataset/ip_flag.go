@@ -1,6 +1,6 @@
 package dataset
 
-type IPFlag int
+type IPFlag uint32
 
 const (
 	IPFlagVPN IPFlag = 1 << iota
@@ -10,6 +10,7 @@ const (
 	IPFlagTorRelay
 	IPFlagProxyHighConf
 	IPFlagProxyLowConf
+	IPFlagScanner
 	IPFlagHighRiskASN
 	IPFlagOFAC
 	IPFlagPossibleOFAC
@@ -27,6 +28,7 @@ var ipFlagDefs = []struct {
 	{IPFlagTorRelay, "Tor Relay"},
 	{IPFlagProxyHighConf, "Proxy"},
 	{IPFlagProxyLowConf, "Possible Proxy"},
+	{IPFlagScanner, "Scanner"},
 	{IPFlagHighRiskASN, "High-Risk ASN"},
 	{IPFlagOFAC, "OFAC"},
 	{IPFlagPossibleOFAC, "Possible OFAC"},

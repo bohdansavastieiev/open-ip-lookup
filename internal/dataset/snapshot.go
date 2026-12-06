@@ -82,10 +82,15 @@ func sourceLoaders(logger *slog.Logger) map[source.ID]loadFunc {
 			loadAvastelInfoByPrefix,
 			logger,
 		),
-		source.BountyyfiBadASNListAll: loadSourceEntry(loadBountyyfiBadASN),
-		source.UmkusIPIndexASNDCs:     loadSourceEntry(loadUmkusASNDCs),
-		source.IPVerseASIPBlocksAll:   loadSourceEntry(loadIPVerseASBlocks),
-		source.IPVerseASMetadataAll:   loadSourceEntry(loadIPVerseASMetadata),
+		source.BountyyfiBadASNListAll:          loadSourceEntry(loadBountyyfiBadASN),
+		source.UmkusIPIndexASNDCs:              loadSourceEntry(loadUmkusASNDCs),
+		source.IPVerseASIPBlocksAll:            loadSourceEntry(loadIPVerseASBlocks),
+		source.IPVerseASMetadataAll:            loadSourceEntry(loadIPVerseASMetadata),
+		source.OpenFiltersInternetScanners:     loadSourceEntry(loadOpenFiltersScanners),
+		source.MISPWarninglistsShadowserver:    loadSourceEntry(loadMISPWarninglistPrefixes),
+		source.MISPWarninglistsCoalition:       loadSourceEntry(loadMISPWarninglistPrefixes),
+		source.MISPWarninglistsCIRCL:           loadSourceEntry(loadMISPWarninglistPrefixes),
+		source.MISPWarninglistsInternetCleanup: loadSourceEntry(loadMISPWarninglistPrefixes),
 	}
 }
 

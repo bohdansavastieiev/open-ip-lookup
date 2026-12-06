@@ -11,10 +11,11 @@ import (
 )
 
 type builder struct {
-	ds        Dataset
-	snap      snapshot
-	cloudSeen map[cloudProviderInfo]uint32
-	vpnSeen   map[string]uint32
+	ds          Dataset
+	snap        snapshot
+	cloudSeen   map[cloudProviderInfo]uint32
+	vpnSeen     map[string]uint32
+	scannerSeen map[string]uint32
 }
 
 func build(snap snapshot, logger *slog.Logger) (*Dataset, error) {
@@ -29,9 +30,10 @@ func build(snap snapshot, logger *slog.Logger) (*Dataset, error) {
 			ipEntries:     make([]ipEntry, 0, 256),
 			asns:          make(map[ASN]asnEntry),
 		},
-		snap:      snap,
-		cloudSeen: make(map[cloudProviderInfo]uint32),
-		vpnSeen:   make(map[string]uint32),
+		snap:        snap,
+		cloudSeen:   make(map[cloudProviderInfo]uint32),
+		vpnSeen:     make(map[string]uint32),
+		scannerSeen: make(map[string]uint32),
 	}
 
 	b.assignMaxmindReaders()
@@ -129,6 +131,7 @@ func (b *builder) buildPrefixTable() {
 	b.buildDatacenterFlags()
 	b.buildCloudProviders()
 	b.buildBotPrefixes()
+	b.buildScanners()
 	b.buildASNPrefixes()
 }
 
@@ -250,6 +253,40 @@ func (b *builder) buildBotPrefixes() {
 	}
 }
 
+// mispScanners maps each MISP warninglist to the organization whose scanners it lists.
+var mispScanners = []struct {
+	sourceID source.ID
+	name     string
+}{
+	{source.MISPWarninglistsShadowserver, "Shadowserver"},
+	{source.MISPWarninglistsCoalition, "Coalition"},
+	{source.MISPWarninglistsCIRCL, "CIRCL"},
+	{source.MISPWarninglistsInternetCleanup, "Internet Cleanup Foundation"},
+}
+
+func (b *builder) buildScanners() {
+	if entry, ok := b.snap[source.OpenFiltersInternetScanners]; ok {
+		for prefix, orgs := range entry.(map[netip.Prefix][]string) {
+			var name string
+			for _, org := range orgs {
+				name = mergeScannerNames(name, normalizeScanner(org))
+			}
+			b.insertPrefix(prefix, prefixEntry{
+				flags:        IPFlagScanner,
+				scannerIndex: b.addScannerName(name),
+			})
+		}
+	}
+	for _, list := range mispScanners {
+		if entry, ok := b.snap[list.sourceID]; ok {
+			scannerIndex := b.addScannerName(list.name)
+			for _, prefix := range entry.([]netip.Prefix) {
+				b.insertPrefix(prefix, prefixEntry{flags: IPFlagScanner, scannerIndex: scannerIndex})
+			}
+		}
+	}
+}
+
 func (b *builder) buildASNPrefixes() {
 	if entry, ok := b.snap[source.IPVerseASIPBlocksAll]; ok {
 		for asn, record := range entry.(map[ASN]ipverseASBlocksRecord) {
@@ -356,6 +393,36 @@ func (b *builder) addVPNProvider(provider string) uint32 {
 	return vpnProviderIndex
 }
 
+// addScannerName interns a display name and returns 0 for a scanner with no organization.
+func (b *builder) addScannerName(name string) uint32 {
+	if name == "" {
+		return 0
+	}
+	if scannerIndex, ok := b.scannerSeen[name]; ok {
+		return scannerIndex
+	}
+	scannerIndex := safeUint32(len(b.ds.scanners)) + 1
+	b.ds.scanners = append(b.ds.scanners, name)
+	b.scannerSeen[name] = scannerIndex
+	return scannerIndex
+}
+
+func mergeScannerNames(existing, incoming string) string {
+	if existing == "" {
+		return incoming
+	}
+	if incoming == "" || existing == incoming {
+		return existing
+	}
+	names := strings.Split(existing, ", ")
+	for name := range strings.SplitSeq(incoming, ", ") {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
 var cloudProviderNames = map[string]string{
 	"aws":                 "AWS",
 	"azure":               "Azure",
@@ -396,6 +463,84 @@ var vpnProviderNames = map[string]string{
 	"proton.me":     "Proton",
 }
 
+// scannerNames maps OpenFilters file names to organization names. Upstream misspells Stretchoid.
+var scannerNames = map[string]string{
+	"a10networks":                 "A10 Networks",
+	"adscore":                     "Adscore",
+	"agentcensus":                 "agentcensus",
+	"alphastrike":                 "Alpha Strike Labs",
+	"apcosys":                     "Apcosys",
+	"binaryedge":                  "BinaryEdge",
+	"bitsight":                    "BitSight",
+	"bufferoverrun":               "bufferover.run",
+	"censys":                      "Censys",
+	"criminalip":                  "Criminal IP",
+	"crowdstrikefalconsurface":    "CrowdStrike Falcon Surface",
+	"cybcube":                     "CyberCube",
+	"cyberconvoy":                 "CyberConvoy",
+	"cybergreen":                  "CyberGreen",
+	"cyberok":                     "CyberOK",
+	"cyberresilience":             "CyberResilience",
+	"cypex":                       "Cypex",
+	"dataplane":                   "Dataplane.org",
+	"deepfield":                   "Nokia Deepfield",
+	"detectify":                   "Detectify",
+	"driftnet":                    "Driftnet",
+	"edgewatch":                   "Edgewatch",
+	"eset":                        "ESET",
+	"flowiq":                      "FlowIQ Labs",
+	"fofa":                        "FOFA",
+	"forestengine":                "ForestEngine",
+	"groupib":                     "Group-IB",
+	"hackertarget":                "Hacker Target",
+	"hadrian":                     "Hadrian",
+	"hunter":                      "Hunter",
+	"infrawatch":                  "Infrawatch",
+	"internetdata":                "InternetData",
+	"internetmeasurementresearch": "Internet Measurement Research",
+	"internetmetrics":             "Internet Metrics",
+	"internetresearchproject":     "Internet Research Project",
+	"internettl":                  "InterneTTL",
+	"intrinsec":                   "Intrinsec",
+	"intruder":                    "Intruder",
+	"ipinfo":                      "IPinfo",
+	"ipip":                        "IPIP",
+	"ki3":                         "KI3",
+	"knoq":                        "Knoq",
+	"leakix":                      "LeakIX",
+	"mandiantasm":                 "Mandiant ASM",
+	"modat":                       "Modat",
+	"netlas":                      "Netlas",
+	"netscout":                    "NETSCOUT",
+	"odin":                        "Cyble ODIN",
+	"onlyscans":                   "ONLYSCANS",
+	"onyphe":                      "ONYPHE",
+	"paloaltonetworks":            "Palo Alto Networks",
+	"pocnroll":                    "pocnroll",
+	"probethenet":                 "ProbeTheNet",
+	"quake":                       "360 Quake",
+	"rapid7":                      "Rapid7",
+	"recordedfuture":              "Recorded Future",
+	"recyber":                     "Recyber",
+	"researchscanner":             "Research Scanner",
+	"rootevidence":                "Root Evidence",
+	"securityresearch":            "securityresearch.net",
+	"shadowforce":                 "Shadowforce",
+	"shadowserver":                "Shadowserver",
+	"shodan":                      "Shodan",
+	"silentpush":                  "Silent Push",
+	"strechoid":                   "Stretchoid",
+	"synthient":                   "Synthient",
+	"tenableasm":                  "Tenable ASM",
+	"tttx":                        "tttx",
+	"universities":                "University",
+	"virustotal":                  "VirusTotal",
+	"visionheight":                "VisionHeight",
+	"xmco":                        "XMCO",
+	"zern":                        "ZERN",
+	"zoomeye":                     "ZoomEye",
+}
+
 func normalizeCloudProvider(name string) string {
 	if display, ok := cloudProviderNames[name]; ok {
 		return display
@@ -408,6 +553,13 @@ func normalizeVPNProvider(name string) string {
 		return display
 	}
 	return capitalize(name)
+}
+
+func normalizeScanner(slug string) string {
+	if display, ok := scannerNames[slug]; ok {
+		return display
+	}
+	return capitalize(slug)
 }
 
 func capitalize(s string) string {
@@ -437,6 +589,17 @@ func (b *builder) mergePrefixEntry(entryIndex uint32, newEntry prefixEntry) {
 	}
 	if entry.cloudProviderIndex == 0 && newEntry.cloudProviderIndex != 0 {
 		entry.cloudProviderIndex = newEntry.cloudProviderIndex
+	}
+	if newEntry.scannerIndex != 0 {
+		if entry.scannerIndex == 0 {
+			entry.scannerIndex = newEntry.scannerIndex
+		} else if entry.scannerIndex != newEntry.scannerIndex {
+			merged := mergeScannerNames(
+				b.ds.scanners[entry.scannerIndex-1],
+				b.ds.scanners[newEntry.scannerIndex-1],
+			)
+			entry.scannerIndex = b.addScannerName(merged)
+		}
 	}
 }
 

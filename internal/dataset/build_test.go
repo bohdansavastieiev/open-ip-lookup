@@ -587,6 +587,75 @@ func TestBuild_AddCloudProviderDedup(t *testing.T) {
 	assert.Equal(t, 1, len(b.ds.cloudProviders))
 }
 
+func TestBuildPrefixTable_SetsScanners(t *testing.T) {
+	b := newTestBuilder()
+	named := netip.MustParsePrefix("192.0.2.0/24")
+	multi := netip.MustParsePrefix("203.0.113.0/24")
+	unnamed := netip.MustParsePrefix("198.51.100.0/24")
+	snap := snapshot{
+		source.OpenFiltersInternetScanners: map[netip.Prefix][]string{
+			named:   {"strechoid"},
+			multi:   {"a10networks", "binaryedge"},
+			unnamed: nil,
+		},
+	}
+	b.snap = snap
+	b.buildPrefixTable()
+
+	namedIndex, ok := b.ds.prefixes.Get(named)
+	require.True(t, ok)
+	entry := b.ds.prefixEntries[namedIndex]
+	assert.Equal(t, IPFlagScanner, entry.flags)
+	require.NotZero(t, entry.scannerIndex)
+	assert.Equal(t, "Stretchoid", b.ds.scanners[entry.scannerIndex-1])
+
+	multiIndex, ok := b.ds.prefixes.Get(multi)
+	require.True(t, ok)
+	multiEntry := b.ds.prefixEntries[multiIndex]
+	assert.Equal(t, IPFlagScanner, multiEntry.flags)
+	require.NotZero(t, multiEntry.scannerIndex)
+	assert.Equal(t, "A10 Networks, BinaryEdge", b.ds.scanners[multiEntry.scannerIndex-1])
+
+	unnamedIndex, ok := b.ds.prefixes.Get(unnamed)
+	require.True(t, ok)
+	assert.Equal(t, prefixEntry{flags: IPFlagScanner}, b.ds.prefixEntries[unnamedIndex])
+}
+
+func TestBuildPrefixTable_MergesMISPScannersWithOpenFilters(t *testing.T) {
+	b := newTestBuilder()
+	shared := netip.MustParsePrefix("192.0.2.0/24")
+	overlap := netip.MustParsePrefix("203.0.113.1/32")
+	unnamed := netip.MustParsePrefix("198.51.100.0/24")
+	b.snap = snapshot{
+		source.OpenFiltersInternetScanners: map[netip.Prefix][]string{
+			shared:  {"shadowserver"},
+			overlap: {"ipinfo"},
+			unnamed: nil,
+		},
+		source.MISPWarninglistsShadowserver: []netip.Prefix{shared},
+		source.MISPWarninglistsCoalition:    []netip.Prefix{overlap, unnamed},
+	}
+	b.buildPrefixTable()
+
+	sharedIndex, ok := b.ds.prefixes.Get(shared)
+	require.True(t, ok)
+	sharedEntry := b.ds.prefixEntries[sharedIndex]
+	assert.Equal(t, IPFlagScanner, sharedEntry.flags)
+	assert.Equal(t, "Shadowserver", b.ds.scanners[sharedEntry.scannerIndex-1])
+
+	overlapIndex, ok := b.ds.prefixes.Get(overlap)
+	require.True(t, ok)
+	overlapEntry := b.ds.prefixEntries[overlapIndex]
+	assert.Equal(t, IPFlagScanner, overlapEntry.flags)
+	assert.Equal(t, "IPinfo, Coalition", b.ds.scanners[overlapEntry.scannerIndex-1])
+
+	unnamedIndex, ok := b.ds.prefixes.Get(unnamed)
+	require.True(t, ok)
+	unnamedEntry := b.ds.prefixEntries[unnamedIndex]
+	assert.Equal(t, IPFlagScanner, unnamedEntry.flags)
+	assert.Equal(t, "Coalition", b.ds.scanners[unnamedEntry.scannerIndex-1])
+}
+
 func TestBuild_AddVPNProviderDedup(t *testing.T) {
 	b := newTestBuilder()
 	addr1 := netip.MustParseAddr("1.2.3.4")
@@ -640,8 +709,9 @@ func newTestBuilder() builder {
 			ipEntries:     make([]ipEntry, 0),
 			asns:          make(map[ASN]asnEntry),
 		},
-		cloudSeen: make(map[cloudProviderInfo]uint32),
-		vpnSeen:   make(map[string]uint32),
+		cloudSeen:   make(map[cloudProviderInfo]uint32),
+		vpnSeen:     make(map[string]uint32),
+		scannerSeen: make(map[string]uint32),
 	}
 }
 

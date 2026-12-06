@@ -21,31 +21,36 @@ type Definition struct {
 }
 
 const (
-	IANASpecialIPv4              ID = "iana_special_ipv4"
-	IANASpecialIPv6              ID = "iana_special_ipv6"
-	CymruFullBogonsIPv4          ID = "cymru_fullbogons_ipv4"
-	CymruFullBogonsIPv6          ID = "cymru_fullbogons_ipv6"
-	MaxMindGeoLite2City          ID = "maxmind_geolite2_city"
-	MaxMindGeoLite2ASN           ID = "maxmind_geolite2_asn"
-	DanTorExit                   ID = "dan_tor_exit"
-	DanTorFull                   ID = "dan_tor_full"
-	TorProjectExitIPv4           ID = "torproject_exit_ipv4"
-	TorProjectOnionooDetails     ID = "torproject_onionoo_details"
-	X4bnetListsVPNVPNIPv4        ID = "x4bnet_lists-vpn_vpn-ipv4"
-	X4bnetListsVPNDatacenterIPv4 ID = "x4bnet_lists-vpn_datacenter-ipv4"
-	X4bnetListsVPNVPNIPv6        ID = "x4bnet_lists-vpn_vpn-ipv6"
-	X4bnetListsVPNDatacenterIPv6 ID = "x4bnet_lists-vpn_datacenter-ipv6"
-	TobilgCloudProviderRanges    ID = "tobilg_public-cloud-provider-ip-ranges_all"
-	RezmossCloudProviders        ID = "rezmoss_cloud-provider-ip-addresses_all-providers"
-	Az0VPNIP                     ID = "az0_vpn-ip_ip"
-	Az0VPNHostname               ID = "az0_vpn-ip_hostname"
-	AvastelBotIPsLists1Day       ID = "avastel_bot-ips-lists_1-day"
-	AvastelBotIPsLists5Day       ID = "avastel_bot-ips-lists_5-day"
-	AvastelBotIPsLists8Day       ID = "avastel_bot-ips-lists_8-day"
-	BountyyfiBadASNListAll       ID = "bountyyfi_bad-asn-list_all"
-	UmkusIPIndexASNDCs           ID = "umkus_ip-index_asn-dcs"
-	IPVerseASIPBlocksAll         ID = "ipverse_as-ip-blocks_all"
-	IPVerseASMetadataAll         ID = "ipverse_as-metadata_all"
+	IANASpecialIPv4                 ID = "iana_special_ipv4"
+	IANASpecialIPv6                 ID = "iana_special_ipv6"
+	CymruFullBogonsIPv4             ID = "cymru_fullbogons_ipv4"
+	CymruFullBogonsIPv6             ID = "cymru_fullbogons_ipv6"
+	MaxMindGeoLite2City             ID = "maxmind_geolite2_city"
+	MaxMindGeoLite2ASN              ID = "maxmind_geolite2_asn"
+	DanTorExit                      ID = "dan_tor_exit"
+	DanTorFull                      ID = "dan_tor_full"
+	TorProjectExitIPv4              ID = "torproject_exit_ipv4"
+	TorProjectOnionooDetails        ID = "torproject_onionoo_details"
+	X4bnetListsVPNVPNIPv4           ID = "x4bnet_lists-vpn_vpn-ipv4"
+	X4bnetListsVPNDatacenterIPv4    ID = "x4bnet_lists-vpn_datacenter-ipv4"
+	X4bnetListsVPNVPNIPv6           ID = "x4bnet_lists-vpn_vpn-ipv6"
+	X4bnetListsVPNDatacenterIPv6    ID = "x4bnet_lists-vpn_datacenter-ipv6"
+	TobilgCloudProviderRanges       ID = "tobilg_public-cloud-provider-ip-ranges_all"
+	RezmossCloudProviders           ID = "rezmoss_cloud-provider-ip-addresses_all-providers"
+	Az0VPNIP                        ID = "az0_vpn-ip_ip"
+	Az0VPNHostname                  ID = "az0_vpn-ip_hostname"
+	AvastelBotIPsLists1Day          ID = "avastel_bot-ips-lists_1-day"
+	AvastelBotIPsLists5Day          ID = "avastel_bot-ips-lists_5-day"
+	AvastelBotIPsLists8Day          ID = "avastel_bot-ips-lists_8-day"
+	BountyyfiBadASNListAll          ID = "bountyyfi_bad-asn-list_all"
+	UmkusIPIndexASNDCs              ID = "umkus_ip-index_asn-dcs"
+	IPVerseASIPBlocksAll            ID = "ipverse_as-ip-blocks_all"
+	IPVerseASMetadataAll            ID = "ipverse_as-metadata_all"
+	OpenFiltersInternetScanners     ID = "openfilters_internet-scanners"
+	MISPWarninglistsShadowserver    ID = "misp_warninglists_shadowserver"
+	MISPWarninglistsCoalition       ID = "misp_warninglists_coalition"
+	MISPWarninglistsCIRCL           ID = "misp_warninglists_circl"
+	MISPWarninglistsInternetCleanup ID = "misp_warninglists_internetcleanup"
 )
 
 const (
@@ -54,6 +59,7 @@ const (
 	sevenDays      = 7 * oneDay
 	twentyFiveDays = 25 * oneDay
 	thirtyDays     = 30 * oneDay
+	ninetyDays     = 90 * oneDay
 	none           = 0
 )
 
@@ -309,6 +315,56 @@ var allDefinitions = []Definition{
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
 		staleInterval:    thirtyDays,
+	},
+	{
+		ID:               OpenFiltersInternetScanners,
+		LocalBaseName:    "openfilters_internet-scanners",
+		URL:              "https://codeload.github.com/OpenFilters/internet-scanners/tar.gz/refs/heads/main",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindTarGzDir,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    ninetyDays,
+	},
+	{
+		ID:               MISPWarninglistsShadowserver,
+		LocalBaseName:    "misp_warninglists_shadowserver.json",
+		URL:              "https://raw.githubusercontent.com/MISP/misp-warninglists/main/lists/shadowserver/list.json",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               MISPWarninglistsCoalition,
+		LocalBaseName:    "misp_warninglists_coalition.json",
+		URL:              "https://raw.githubusercontent.com/MISP/misp-warninglists/main/lists/coalition-signals-intelligence-nt-scanning/list.json",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               MISPWarninglistsCIRCL,
+		LocalBaseName:    "misp_warninglists_circl.json",
+		URL:              "https://raw.githubusercontent.com/MISP/misp-warninglists/main/lists/circl-security-scanning/list.json",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               MISPWarninglistsInternetCleanup,
+		LocalBaseName:    "misp_warninglists_internetcleanup.json",
+		URL:              "https://raw.githubusercontent.com/MISP/misp-warninglists/main/lists/internetcleanup-scanner/list.json",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
 	},
 }
 

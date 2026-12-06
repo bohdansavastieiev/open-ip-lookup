@@ -33,7 +33,12 @@
             "avastel_bot-ips-lists_5-day",
             "avastel_bot-ips-lists_8-day",
             "ipverse_as-ip-blocks_all",
-            "ipverse_as-metadata_all"
+            "ipverse_as-metadata_all",
+            "openfilters_internet-scanners",
+            "misp_warninglists_shadowserver",
+            "misp_warninglists_coalition",
+            "misp_warninglists_circl",
+            "misp_warninglists_internetcleanup"
         ]
     }
 }

@@ -88,6 +88,23 @@ func TestLookup_VPNProviderFromIPMap(t *testing.T) {
 	assert.Contains(t, result.Flags, IPFlagVPN)
 }
 
+func TestLookup_ScannerFromPrefix(t *testing.T) {
+	ds := newTestDataset()
+	ds.prefixes.Insert(netip.MustParsePrefix("192.0.2.0/24"), 0)
+	ds.prefixes.Insert(netip.MustParsePrefix("192.0.2.1/32"), 1)
+	ds.prefixEntries = append(
+		ds.prefixEntries,
+		prefixEntry{flags: IPFlagScanner, scannerIndex: 1},
+		prefixEntry{flags: IPFlagScanner, scannerIndex: 2},
+	)
+	ds.scanners = append(ds.scanners, "Shadowserver", "Shodan")
+
+	result := ds.Lookup(netip.MustParseAddr("192.0.2.1"))
+
+	assert.Equal(t, "Shodan, Shadowserver", result.Scanner)
+	assert.Contains(t, result.Flags, IPFlagScanner)
+}
+
 func TestLookup_ProxyHighConfOverridesLowConf(t *testing.T) {
 	ds := newTestDataset()
 	pfx := netip.MustParsePrefix("192.168.1.0/24")

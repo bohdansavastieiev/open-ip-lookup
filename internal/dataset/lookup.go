@@ -16,6 +16,7 @@ type IPResult struct {
 	ASN         *ASNInfo
 	Geo         *GeoInfo
 	VPNProvider string
+	Scanner     string
 }
 
 type SpecialUseInfo struct {
@@ -81,6 +82,10 @@ func (d *Dataset) Lookup(ip netip.Addr) IPResult {
 				Service:  cloud.service,
 				Region:   cloud.region,
 			}
+		}
+
+		if entry.scannerIndex != 0 {
+			result.Scanner = mergeScannerNames(result.Scanner, d.scanners[entry.scannerIndex-1])
 		}
 
 		if result.ASN == nil && entry.asn.valid() {

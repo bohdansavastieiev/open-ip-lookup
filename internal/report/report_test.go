@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/dataset"
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/ipinput"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestHumanize(t *testing.T) {
@@ -78,6 +80,38 @@ func TestBuildEntry_NonRoutableOmitsFlags(t *testing.T) {
 	})
 
 	assert.Empty(t, entry.Flags)
+}
+
+func TestBuildIPInfo_ScannerJSON(t *testing.T) {
+	tests := []struct {
+		name        string
+		scanner     string
+		wantScanner any
+	}{
+		{name: "named", scanner: "Censys", wantScanner: "Censys"},
+		{name: "unnamed", scanner: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			info := buildIPInfo(netip.MustParseAddr("1.2.3.4"), dataset.IPResult{
+				Kind:    dataset.IPKindRoutable,
+				Flags:   []dataset.IPFlag{dataset.IPFlagScanner},
+				Scanner: tt.scanner,
+			})
+
+			data, err := json.Marshal(info)
+			require.NoError(t, err)
+			var got map[string]any
+			require.NoError(t, json.Unmarshal(data, &got))
+			assert.Equal(t, []any{"Scanner"}, got["flags"])
+			if tt.scanner == "" {
+				assert.NotContains(t, got, "scanner")
+			} else {
+				assert.Equal(t, tt.wantScanner, got["scanner"])
+			}
+		})
+	}
 }
 
 func TestBuildEntry_ASNZeroReturnsNoASN(t *testing.T) {

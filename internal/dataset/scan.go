@@ -30,7 +30,7 @@ func (p *jsonPrefix) UnmarshalText(b []byte) error {
 	}
 	addr, err := netip.ParseAddr(s)
 	if err != nil {
-		return fmt.Errorf("parse prefix or address %q: %w", s, err)
+		return fmt.Errorf("%w: %q: %w", ErrInvalidPrefix, s, err)
 	}
 	p.Prefix = netip.PrefixFrom(addr, addr.BitLen())
 

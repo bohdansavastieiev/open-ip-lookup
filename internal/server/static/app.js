@@ -1809,6 +1809,7 @@ function providerSignalPairs(row) {
 		detailPair("Cloud service", entry.cloud?.service),
 		detailPair("Cloud region", entry.cloud?.region),
 		detailPair("VPN provider", entry.vpnProvider),
+		detailPair("Scanner", entry.scanner),
 	];
 }
 

@@ -27,6 +27,7 @@ type Dataset struct {
 
 	cloudProviders []cloudProviderInfo
 	vpnProviders   []string
+	scanners       []string
 
 	skippedSources map[source.ID]error
 }
@@ -40,6 +41,7 @@ type prefixEntry struct {
 	flags              IPFlag
 	asn                ASN
 	cloudProviderIndex uint32
+	scannerIndex       uint32
 }
 
 type ipEntry struct {

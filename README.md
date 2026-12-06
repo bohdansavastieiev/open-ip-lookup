@@ -69,6 +69,8 @@ The application aggregates data from the following public sources. If you use th
 | **rezmoss** | [Cloud Provider IPs](https://github.com/rezmoss/cloud-provider-ip-addresses) | CC0 1.0 Universal |
 | **Tor Project** | [Exit List](https://check.torproject.org/torbulkexitlist), [Onionoo Relays](https://metrics.torproject.org/onionoo.html) | CC0 1.0 Universal |
 | **avastel** | [Bot IPs Lists](https://github.com/antoinevastel/avastel-bot-ips-lists) | MIT |
+| **OpenFilters** | [Internet Scanners](https://github.com/OpenFilters/internet-scanners) | Unlicense |
+| **MISP Warninglists** | [Shadowserver](https://github.com/MISP/misp-warninglists/tree/main/lists/shadowserver), [Coalition](https://github.com/MISP/misp-warninglists/tree/main/lists/coalition-signals-intelligence-nt-scanning), [CIRCL](https://github.com/MISP/misp-warninglists/tree/main/lists/circl-security-scanning), [Internet Cleanup Foundation](https://github.com/MISP/misp-warninglists/tree/main/lists/internetcleanup-scanner) | CC0 1.0 Universal |
 
 ## License
 
