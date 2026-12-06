@@ -88,6 +88,38 @@ func TestLookup_VPNProviderFromIPMap(t *testing.T) {
 	assert.Contains(t, result.Flags, IPFlagVPN)
 }
 
+func TestLookup_VPNProviderFromPrefixAndIPOverride(t *testing.T) {
+	ds := newTestDataset()
+	pfx := netip.MustParsePrefix("136.22.24.0/27")
+	ds.prefixes.Insert(pfx, 0)
+	ds.prefixEntries = append(ds.prefixEntries, prefixEntry{flags: IPFlagVPN, vpnProviderIndex: 1})
+	ds.vpnProviders = append(ds.vpnProviders, "Google VPN", "NordVPN")
+
+	prefixOnly := netip.MustParseAddr("136.22.24.1")
+	torInPrefix := netip.MustParseAddr("136.22.24.2")
+	overrideIP := netip.MustParseAddr("136.22.24.3")
+	ds.ips[torInPrefix] = 0
+	ds.ips[overrideIP] = 1
+	ds.ipEntries = append(
+		ds.ipEntries,
+		ipEntry{flags: IPFlagTorExit},
+		ipEntry{flags: IPFlagVPN, vpnProviderIndex: 2},
+	)
+
+	resPrefix := ds.Lookup(prefixOnly)
+	assert.Equal(t, "Google VPN", resPrefix.VPNProvider)
+	assert.Contains(t, resPrefix.Flags, IPFlagVPN)
+
+	resTor := ds.Lookup(torInPrefix)
+	assert.Equal(t, "Google VPN", resTor.VPNProvider)
+	assert.Contains(t, resTor.Flags, IPFlagVPN)
+	assert.Contains(t, resTor.Flags, IPFlagTorExit)
+
+	resOverride := ds.Lookup(overrideIP)
+	assert.Equal(t, "NordVPN", resOverride.VPNProvider)
+	assert.Contains(t, resOverride.Flags, IPFlagVPN)
+}
+
 func TestLookup_ScannerFromPrefix(t *testing.T) {
 	ds := newTestDataset()
 	ds.prefixes.Insert(netip.MustParsePrefix("192.0.2.0/24"), 0)

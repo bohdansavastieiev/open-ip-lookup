@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/gocarina/gocsv"
@@ -280,4 +281,19 @@ func newBOMStrippedReader(r io.Reader) (*bufio.Reader, error) {
 	}
 
 	return br, nil
+}
+
+var errArchiveLayout = errors.New("unexpected archive layout")
+
+// githubArchiveSubdir joins sub under the single top-level directory of a GitHub branch archive.
+func githubArchiveSubdir(path string, sub ...string) (string, error) {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return "", fmt.Errorf("read extracted directory: %w", err)
+	}
+	if len(entries) != 1 || !entries[0].IsDir() {
+		return "", fmt.Errorf("%w, path: %q", errArchiveLayout, path)
+	}
+	parts := append([]string{path, entries[0].Name()}, sub...)
+	return filepath.Join(parts...), nil
 }

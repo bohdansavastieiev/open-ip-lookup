@@ -52,6 +52,8 @@ const (
 	MISPWarninglistsCoalition       ID = "misp_warninglists_coalition"
 	MISPWarninglistsCIRCL           ID = "misp_warninglists_circl"
 	MISPWarninglistsInternetCleanup ID = "misp_warninglists_internetcleanup"
+	MISPWarninglistsGoogleVPN       ID = "misp_warninglists_google-vpn"
+	GluetunServers                  ID = "gluetun_servers"
 	IPLocateIPToASN                 ID = "iplocate_ip-to-asn"
 	SpamhausDROPV4                  ID = "spamhaus_drop_v4"
 	SpamhausDROPV6                  ID = "spamhaus_drop_v6"
@@ -371,6 +373,26 @@ var allDefinitions = []Definition{
 		URL:              "https://raw.githubusercontent.com/MISP/misp-warninglists/main/lists/internetcleanup-scanner/list.json",
 		FreshnessKind:    FreshnessKindETag,
 		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               MISPWarninglistsGoogleVPN,
+		LocalBaseName:    "misp_warninglists_google-vpn.json",
+		URL:              "https://raw.githubusercontent.com/MISP/misp-warninglists/main/lists/google-vpn/list.json",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               GluetunServers,
+		LocalBaseName:    "gluetun_servers",
+		URL:              "https://codeload.github.com/qdm12/gluetun-servers/tar.gz/refs/heads/main",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindTarGzDir,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
 		staleInterval:    none,

@@ -1,7 +1,6 @@
 package dataset
 
 import (
-	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -10,13 +9,11 @@ import (
 	"strings"
 )
 
-var errOpenFiltersLayout = errors.New("unexpected archive layout")
-
 // loadOpenFiltersScanners maps each scanner prefix to its distinct organization slugs in file name
 // order. The "other" file holds scanners with no organization, so its prefixes map to nil unless a
 // named file also lists them.
 func loadOpenFiltersScanners(path string) (map[netip.Prefix][]string, error) {
-	cidrDir, err := openFiltersCIDRDir(path)
+	cidrDir, err := githubArchiveSubdir(path, "cidr")
 	if err != nil {
 		return nil, err
 	}
@@ -67,19 +64,6 @@ func loadOpenFiltersScanners(path string) (map[netip.Prefix][]string, error) {
 	}
 
 	return orgsByPrefix, nil
-}
-
-// openFiltersCIDRDir finds the cidr directory under the single top-level directory of a GitHub
-// branch archive.
-func openFiltersCIDRDir(path string) (string, error) {
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return "", fmt.Errorf("read extracted directory: %w", err)
-	}
-	if len(entries) != 1 || !entries[0].IsDir() {
-		return "", fmt.Errorf("%w, path: %q", errOpenFiltersLayout, path)
-	}
-	return filepath.Join(path, entries[0].Name(), "cidr"), nil
 }
 
 func parseOpenFiltersFileName(name string) (string, ipVersion, bool) {

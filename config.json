@@ -39,6 +39,8 @@
             "misp_warninglists_coalition",
             "misp_warninglists_circl",
             "misp_warninglists_internetcleanup",
+            "misp_warninglists_google-vpn",
+            "gluetun_servers",
             "iplocate_ip-to-asn",
             "spamhaus_drop_v4",
             "spamhaus_drop_v6",

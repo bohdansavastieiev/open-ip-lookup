@@ -58,6 +58,7 @@ type prefixEntry struct {
 	flags              IPFlag
 	asn                ASN
 	cloudProviderIndex uint32
+	vpnProviderIndex   uint32
 	scannerIndex       uint32
 }
 

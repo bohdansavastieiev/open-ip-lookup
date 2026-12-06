@@ -77,6 +77,6 @@ func TestLoadOpenFiltersScanners_ReturnsErrorForUnexpectedLayout(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(path, "README.md"), nil, 0o600))
 
 	orgByPrefix, err := loadOpenFiltersScanners(path)
-	require.ErrorIs(t, err, errOpenFiltersLayout)
+	require.ErrorIs(t, err, errArchiveLayout)
 	assert.Nil(t, orgByPrefix)
 }

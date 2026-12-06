@@ -761,6 +761,64 @@ func TestBuild_AddVPNProviderDedup(t *testing.T) {
 	assert.Equal(t, "NordVPN", b.ds.vpnProviders[0])
 }
 
+func TestBuildPrefixTable_SetsGoogleVPN(t *testing.T) {
+	b := newTestBuilder()
+	v4 := netip.MustParsePrefix("136.22.24.0/27")
+	v6 := netip.MustParsePrefix("2606:40:40::/51")
+	b.snap = snapshot{
+		source.X4bnetListsVPNVPNIPv4:     []netip.Prefix{v4},
+		source.MISPWarninglistsGoogleVPN: []netip.Prefix{v4, v6},
+	}
+	b.buildPrefixTable()
+
+	for _, pfx := range []netip.Prefix{v4, v6} {
+		idx, ok := b.ds.prefixes.Get(pfx)
+		require.True(t, ok)
+		entry := b.ds.prefixEntries[idx]
+		assert.Equal(t, IPFlagVPN, entry.flags)
+		require.NotZero(t, entry.vpnProviderIndex)
+		assert.Equal(t, "Google VPN", b.ds.vpnProviders[entry.vpnProviderIndex-1])
+	}
+}
+
+func TestBuildIPMap_GluetunMergesAfterAz0AndNormalizesPIA(t *testing.T) {
+	b := newTestBuilder()
+	shared := netip.MustParseAddr("198.51.100.1")
+	az0PIA1 := netip.MustParseAddr("198.51.100.2")
+	az0PIA2 := netip.MustParseAddr("198.51.100.3")
+	gluetunPIA := netip.MustParseAddr("198.51.100.4")
+	gluetunMullvad := netip.MustParseAddr("2001:db8::1")
+	b.snap = snapshot{
+		source.Az0VPNIP: map[netip.Addr]string{
+			shared:  "windscribe",
+			az0PIA1: "pia,privacy.network",
+			az0PIA2: "privateinternetaccess.com",
+		},
+		source.GluetunServers: map[netip.Addr]string{
+			shared:         "airvpn",
+			gluetunPIA:     "private internet access",
+			gluetunMullvad: "mullvad",
+		},
+	}
+	b.buildIPMap()
+
+	want := map[netip.Addr]string{
+		shared:         "Windscribe",
+		az0PIA1:        "PIA",
+		az0PIA2:        "PIA",
+		gluetunPIA:     "PIA",
+		gluetunMullvad: "Mullvad",
+	}
+	for addr, provider := range want {
+		idx, ok := b.ds.ips[addr]
+		require.True(t, ok)
+		entry := b.ds.ipEntries[idx]
+		assert.Equal(t, IPFlagVPN, entry.flags)
+		require.NotZero(t, entry.vpnProviderIndex)
+		assert.Equal(t, provider, b.ds.vpnProviders[entry.vpnProviderIndex-1])
+	}
+}
+
 func TestBuildPrefixTable_RezmossWinsOverTobilg(t *testing.T) {
 	b := newTestBuilder()
 	pfx := netip.MustParsePrefix("192.0.2.0/24")

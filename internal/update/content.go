@@ -23,6 +23,8 @@ var validatedOptionalSources = []source.ID{
 	source.MISPWarninglistsCoalition,
 	source.MISPWarninglistsCIRCL,
 	source.MISPWarninglistsInternetCleanup,
+	source.MISPWarninglistsGoogleVPN,
+	source.GluetunServers,
 	source.IPLocateIPToASN,
 	source.SpamhausDROPV4,
 	source.SpamhausDROPV6,

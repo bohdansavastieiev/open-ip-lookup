@@ -100,6 +100,10 @@ func (d *Dataset) Lookup(ip netip.Addr) IPResult {
 			}
 		}
 
+		if result.VPNProvider == "" && entry.vpnProviderIndex != 0 {
+			result.VPNProvider = d.vpnProviders[entry.vpnProviderIndex-1]
+		}
+
 		if entry.scannerIndex != 0 {
 			result.Scanner = mergeScannerNames(result.Scanner, d.scanners[entry.scannerIndex-1])
 		}
@@ -117,7 +121,7 @@ func (d *Dataset) Lookup(ip netip.Addr) IPResult {
 		ipEntry := d.ipEntries[entryIndex]
 		allFlags |= ipEntry.flags
 
-		if result.VPNProvider == "" && ipEntry.vpnProviderIndex != 0 {
+		if ipEntry.vpnProviderIndex != 0 {
 			result.VPNProvider = d.vpnProviders[ipEntry.vpnProviderIndex-1]
 		}
 	}

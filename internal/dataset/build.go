@@ -226,6 +226,12 @@ func (b *builder) buildVPN() {
 			}
 		}
 	}
+	if entry, ok := b.snap[source.MISPWarninglistsGoogleVPN]; ok {
+		vpnProviderIndex := b.addVPNProvider("google_vpn")
+		for _, prefix := range entry.([]netip.Prefix) {
+			b.insertPrefix(prefix, prefixEntry{flags: IPFlagVPN, vpnProviderIndex: vpnProviderIndex})
+		}
+	}
 }
 
 func (b *builder) buildDatacenterFlags() {
@@ -438,10 +444,12 @@ func (b *builder) insertTorExit(addr netip.Addr) {
 }
 
 func (b *builder) buildVPNIPs() {
-	if entry, ok := b.snap[source.Az0VPNIP]; ok {
-		for addr, provider := range entry.(map[netip.Addr]string) {
-			vpnProviderIndex := b.addVPNProvider(provider)
-			b.insertIP(addr, ipEntry{flags: IPFlagVPN, vpnProviderIndex: vpnProviderIndex})
+	for _, id := range []source.ID{source.Az0VPNIP, source.GluetunServers} {
+		if entry, ok := b.snap[id]; ok {
+			for addr, provider := range entry.(map[netip.Addr]string) {
+				vpnProviderIndex := b.addVPNProvider(provider)
+				b.insertIP(addr, ipEntry{flags: IPFlagVPN, vpnProviderIndex: vpnProviderIndex})
+			}
 		}
 	}
 }
@@ -532,18 +540,41 @@ var cloudProviderNames = map[string]string{
 }
 
 var vpnProviderNames = map[string]string{
-	"windscribe":    "Windscribe",
-	"nordvpn":       "NordVPN",
-	"expressvpn":    "ExpressVPN",
-	"cyberghost":    "CyberGhost",
-	"pia":           "PIA",
-	"hide.me":       "Hide.me",
-	"hideme":        "Hide.me",
-	"hola":          "Hola",
-	"browsec":       "Browsec",
-	"protonvpn.com": "ProtonVPN",
-	"protonvpn.net": "ProtonVPN",
-	"proton.me":     "Proton",
+	"airvpn":                    "AirVPN",
+	"browsec":                   "Browsec",
+	"cyberghost":                "CyberGhost",
+	"expressvpn":                "ExpressVPN",
+	"fastestvpn":                "FastestVPN",
+	"giganews":                  "Giganews",
+	"google_vpn":                "Google VPN",
+	"hide.me":                   "Hide.me",
+	"hideme":                    "Hide.me",
+	"hidemyass":                 "HideMyAss",
+	"hola":                      "Hola",
+	"ipvanish":                  "IPVanish",
+	"ivpn":                      "IVPN",
+	"mullvad":                   "Mullvad",
+	"nordvpn":                   "NordVPN",
+	"ovpn":                      "OVPN",
+	"pia":                       "PIA",
+	"pia,privacy.network":       "PIA",
+	"privacy.network":           "PIA",
+	"privado":                   "PrivadoVPN",
+	"private internet access":   "PIA",
+	"privateinternetaccess.com": "PIA",
+	"privatevpn":                "PrivateVPN",
+	"proton.me":                 "Proton",
+	"protonvpn":                 "ProtonVPN",
+	"protonvpn.com":             "ProtonVPN",
+	"protonvpn.net":             "ProtonVPN",
+	"purevpn":                   "PureVPN",
+	"slickvpn":                  "SlickVPN",
+	"surfshark":                 "Surfshark",
+	"torguard":                  "TorGuard",
+	"vpn unlimited":             "VPN Unlimited",
+	"vpnsecure":                 "VPNSecure",
+	"vyprvpn":                   "VyprVPN",
+	"windscribe":                "Windscribe",
 }
 
 // scannerNames maps OpenFilters file names to organization names. Upstream misspells Stretchoid.
@@ -672,6 +703,9 @@ func (b *builder) mergePrefixEntry(entryIndex uint32, newEntry prefixEntry) {
 	}
 	if entry.cloudProviderIndex == 0 && newEntry.cloudProviderIndex != 0 {
 		entry.cloudProviderIndex = newEntry.cloudProviderIndex
+	}
+	if entry.vpnProviderIndex == 0 && newEntry.vpnProviderIndex != 0 {
+		entry.vpnProviderIndex = newEntry.vpnProviderIndex
 	}
 	if newEntry.scannerIndex != 0 {
 		if entry.scannerIndex == 0 {
