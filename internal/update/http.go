@@ -266,6 +266,8 @@ func validateFreshnessMetadata(definition source.Definition, state sourceState) 
 		if !state.LastModified.IsZero() {
 			return nil
 		}
+	case source.FreshnessKindNone:
+		return nil
 	}
 
 	return fmt.Errorf("%w: %q", errMissingFreshnessMetadata, definition.ID)

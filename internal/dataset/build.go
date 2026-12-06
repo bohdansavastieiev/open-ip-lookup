@@ -17,6 +17,7 @@ type builder struct {
 	cloudSeen   map[cloudProviderInfo]uint32
 	vpnSeen     map[string]uint32
 	scannerSeen map[string]uint32
+	crawlerSeen map[string]uint32
 }
 
 type spamhausListMeta struct {
@@ -41,6 +42,7 @@ func build(snap snapshot, logger *slog.Logger) (*Dataset, error) {
 		cloudSeen:   make(map[cloudProviderInfo]uint32),
 		vpnSeen:     make(map[string]uint32),
 		scannerSeen: make(map[string]uint32),
+		crawlerSeen: make(map[string]uint32),
 	}
 
 	b.assignMaxmindReaders()
@@ -215,6 +217,7 @@ func (b *builder) buildPrefixTable() {
 	b.buildCloudProviders()
 	b.buildBotPrefixes()
 	b.buildScanners()
+	b.buildCrawlers()
 	b.buildASNPrefixes()
 }
 
@@ -289,19 +292,18 @@ var rezmossBotProviders = map[string]bool{
 	"perplexitybot": true,
 }
 
-// pickRezmossInfo chooses one record for a prefix listed by several rezmoss records.
-// Tor is skipped because the torproject sources cover it directly. A crawler wins over the cloud
-// hosting it, and within the provider a record with a region wins. AWS lists a prefix once per
-// service, so its specific services are joined instead of the generic AMAZON.
+// pickRezmossInfo chooses one cloud record for a prefix listed by several rezmoss records.
+// Tor is skipped because the torproject sources cover it directly, and crawlers are handled
+// separately in buildCrawlers. Within the provider a record with a region wins. AWS lists a
+// prefix once per service, so its specific services are joined instead of the generic AMAZON.
 func pickRezmossInfo(infos []rezmossInfo) (rezmossInfo, bool) {
 	provider := ""
 	for _, info := range infos {
-		if info.provider == "tor" {
+		if info.provider == "tor" || rezmossBotProviders[info.provider] {
 			continue
 		}
-		if provider == "" || (rezmossBotProviders[info.provider] && !rezmossBotProviders[provider]) {
-			provider = info.provider
-		}
+		provider = info.provider
+		break
 	}
 	if provider == "" {
 		return rezmossInfo{}, false
@@ -358,7 +360,7 @@ func (b *builder) buildScanners() {
 		for prefix, orgs := range entry.(map[netip.Prefix][]string) {
 			var name string
 			for _, org := range orgs {
-				name = mergeScannerNames(name, normalizeScanner(org))
+				name = mergeNames(name, normalizeScanner(org))
 			}
 			b.insertPrefix(prefix, prefixEntry{
 				flags:        IPFlagScanner,
@@ -371,6 +373,49 @@ func (b *builder) buildScanners() {
 			scannerIndex := b.addScannerName(list.name)
 			for _, prefix := range entry.([]netip.Prefix) {
 				b.insertPrefix(prefix, prefixEntry{flags: IPFlagScanner, scannerIndex: scannerIndex})
+			}
+		}
+	}
+}
+
+// directCrawlers maps each standalone official crawler feed to its display name.
+var directCrawlers = []struct {
+	sourceID source.ID
+	name     string
+}{
+	{source.GoogleSpecialCrawlers, "Google (Special Crawlers)"},
+	{source.GoogleUserTriggeredFetchers, "Google (User-Triggered Fetchers)"},
+	{source.AhrefsCrawlerIPRanges, "AhrefsBot"},
+	{source.OpenAIAdsBot, "OpenAI (OAI-AdsBot)"},
+	{source.MistralIndex, "Mistral (MistralAI-Index)"},
+	{source.MistralUser, "Mistral (MistralAI-User)"},
+	{source.NaverBot, "Naver (Yeti)"},
+}
+
+func (b *builder) buildCrawlers() {
+	if entry, ok := b.snap[source.RezmossCloudProviders]; ok {
+		for prefix, infos := range entry.(map[netip.Prefix][]rezmossInfo) {
+			var name string
+			for _, info := range infos {
+				if !rezmossBotProviders[info.provider] {
+					continue
+				}
+				name = mergeNames(name, normalizeRezmossCrawler(info.provider, info.service))
+			}
+			if name == "" {
+				continue
+			}
+			b.insertPrefix(prefix, prefixEntry{
+				flags:        IPFlagCrawler,
+				crawlerIndex: b.addCrawlerName(name),
+			})
+		}
+	}
+	for _, list := range directCrawlers {
+		if entry, ok := b.snap[list.sourceID]; ok {
+			crawlerIndex := b.addCrawlerName(list.name)
+			for _, prefix := range entry.([]netip.Prefix) {
+				b.insertPrefix(prefix, prefixEntry{flags: IPFlagCrawler, crawlerIndex: crawlerIndex})
 			}
 		}
 	}
@@ -498,7 +543,21 @@ func (b *builder) addScannerName(name string) uint32 {
 	return scannerIndex
 }
 
-func mergeScannerNames(existing, incoming string) string {
+// addCrawlerName interns a display name and returns 0 for an empty name.
+func (b *builder) addCrawlerName(name string) uint32 {
+	if name == "" {
+		return 0
+	}
+	if crawlerIndex, ok := b.crawlerSeen[name]; ok {
+		return crawlerIndex
+	}
+	crawlerIndex := safeUint32(len(b.ds.crawlers)) + 1
+	b.ds.crawlers = append(b.ds.crawlers, name)
+	b.crawlerSeen[name] = crawlerIndex
+	return crawlerIndex
+}
+
+func mergeNames(existing, incoming string) string {
 	if existing == "" {
 		return incoming
 	}
@@ -525,18 +584,54 @@ var cloudProviderNames = map[string]string{
 	"oracle":              "Oracle",
 	"vultr":               "Vultr",
 	"zoom":                "Zoom",
-	"amazonbot":           "Amazonbot",
-	"applebot":            "Applebot",
 	"apple_private_relay": "Apple Private Relay",
 	"atlassian":           "Atlassian",
-	"bingbot":             "Bingbot",
-	"commoncrawl":         "Common Crawl",
-	"duckduckbot":         "DuckDuckBot",
 	"github":              "GitHub",
-	"googlebot":           "Googlebot",
-	"gptbot":              "GPTBot",
-	"perplexitybot":       "Perplexitybot",
 	"telegram":            "Telegram",
+}
+
+func normalizeRezmossCrawler(provider, service string) string {
+	switch provider {
+	case "googlebot":
+		return "Googlebot"
+	case "bingbot":
+		return "Bingbot"
+	case "applebot":
+		return "Applebot"
+	case "duckduckbot":
+		return "DuckDuckBot"
+	case "claudebot":
+		return "Anthropic (ClaudeBot)"
+	case "commoncrawl":
+		return "Common Crawl (CCBot)"
+	case "gptbot":
+		switch service {
+		case "gptbot":
+			return "OpenAI (GPTBot)"
+		case "searchbot":
+			return "OpenAI (OAI-SearchBot)"
+		case "chatgpt-user":
+			return "OpenAI (ChatGPT-User)"
+		default:
+			return "OpenAI"
+		}
+	case "perplexitybot":
+		if service == "perplexity-user" {
+			return "Perplexity (Perplexity-User)"
+		}
+		return "PerplexityBot"
+	case "amazonbot":
+		switch service {
+		case "amzn-searchbot":
+			return "Amazon (Amzn-SearchBot)"
+		case "amzn-user":
+			return "Amazon (Amzn-User)"
+		default:
+			return "Amazonbot"
+		}
+	default:
+		return capitalize(provider)
+	}
 }
 
 var vpnProviderNames = map[string]string{
@@ -711,11 +806,22 @@ func (b *builder) mergePrefixEntry(entryIndex uint32, newEntry prefixEntry) {
 		if entry.scannerIndex == 0 {
 			entry.scannerIndex = newEntry.scannerIndex
 		} else if entry.scannerIndex != newEntry.scannerIndex {
-			merged := mergeScannerNames(
+			merged := mergeNames(
 				b.ds.scanners[entry.scannerIndex-1],
 				b.ds.scanners[newEntry.scannerIndex-1],
 			)
 			entry.scannerIndex = b.addScannerName(merged)
+		}
+	}
+	if newEntry.crawlerIndex != 0 {
+		if entry.crawlerIndex == 0 {
+			entry.crawlerIndex = newEntry.crawlerIndex
+		} else if entry.crawlerIndex != newEntry.crawlerIndex {
+			merged := mergeNames(
+				b.ds.crawlers[entry.crawlerIndex-1],
+				b.ds.crawlers[newEntry.crawlerIndex-1],
+			)
+			entry.crawlerIndex = b.addCrawlerName(merged)
 		}
 	}
 }

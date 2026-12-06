@@ -60,6 +60,13 @@ const (
 	SpamhausASNDROP                 ID = "spamhaus_asndrop"
 	MonosansProxyList               ID = "monosans_proxy-list"
 	CINSArmy                        ID = "cins_army"
+	GoogleSpecialCrawlers           ID = "google_special-crawlers"
+	GoogleUserTriggeredFetchers     ID = "google_user-triggered-fetchers-google"
+	AhrefsCrawlerIPRanges           ID = "ahrefs_crawler-ip-ranges"
+	OpenAIAdsBot                    ID = "openai_adsbot"
+	MistralIndex                    ID = "mistral_index"
+	MistralUser                     ID = "mistral_user"
+	NaverBot                        ID = "naver_naverbot"
 )
 
 const (
@@ -459,6 +466,76 @@ var allDefinitions = []Definition{
 		AuthKind:         AuthKindNone,
 		outdatedInterval: fourteenDays,
 		staleInterval:    sevenDays,
+	},
+	{
+		ID:               GoogleSpecialCrawlers,
+		LocalBaseName:    "google_special-crawlers.json",
+		URL:              "https://developers.google.com/crawling/ipranges/special-crawlers.json",
+		FreshnessKind:    FreshnessKindLastModified,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               GoogleUserTriggeredFetchers,
+		LocalBaseName:    "google_user-triggered-fetchers-google.json",
+		URL:              "https://developers.google.com/crawling/ipranges/user-triggered-fetchers-google.json",
+		FreshnessKind:    FreshnessKindLastModified,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               AhrefsCrawlerIPRanges,
+		LocalBaseName:    "ahrefs_crawler-ip-ranges.json",
+		URL:              "https://api.ahrefs.com/v3/public/crawler-ip-ranges",
+		FreshnessKind:    FreshnessKindNone,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               OpenAIAdsBot,
+		LocalBaseName:    "openai_adsbot.json",
+		URL:              "https://openai.com/adsbot.json",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               MistralIndex,
+		LocalBaseName:    "mistral_index.json",
+		URL:              "https://mistral.ai/mistralai-index-ips.json",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               MistralUser,
+		LocalBaseName:    "mistral_user.json",
+		URL:              "https://mistral.ai/mistralai-user-ips.json",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               NaverBot,
+		LocalBaseName:    "naver_naverbot.json",
+		URL:              "https://searchadvisor.naver.com/doc/naverbot.json",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
 	},
 }
 

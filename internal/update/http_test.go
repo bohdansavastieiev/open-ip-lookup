@@ -793,6 +793,7 @@ func TestSetNotModifiedPreconditionHeader_UsesSourceFreshnessKind(t *testing.T) 
 			kind:                source.FreshnessKindLastModified,
 			wantIfModifiedSince: lastModified.Format(http.TimeFormat),
 		},
+		{name: "None", kind: source.FreshnessKindNone},
 	}
 
 	for _, tt := range tests {
@@ -809,6 +810,7 @@ func TestSetNotModifiedPreconditionHeader_UsesSourceFreshnessKind(t *testing.T) 
 		for _, kind := range []source.FreshnessKind{
 			source.FreshnessKindETag,
 			source.FreshnessKindLastModified,
+			source.FreshnessKindNone,
 		} {
 			headers := http.Header{}
 			setNotModifiedPreconditionHeader(headers, kind, sourceState{})
@@ -884,6 +886,32 @@ func TestContentChangedAt(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestRefreshHTTPSource_FreshnessKindNoneUsesContentHash(t *testing.T) {
+	body := `{"prefixes": [{"ipv4Prefix": "5.39.1.224/27"}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Empty(t, r.Header.Get("If-None-Match"))
+		assert.Empty(t, r.Header.Get("If-Modified-Since"))
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+
+	def := testHTTPSourceDefinition(source.AhrefsCrawlerIPRanges, server.URL)
+	tempDir := t.TempDir()
+
+	first, err := refreshHTTPSource(context.Background(), server.Client(), def, sourceState{}, tempDir)
+	require.NoError(t, err)
+	assert.True(t, first.success)
+	assert.True(t, first.changed)
+	assert.NotEmpty(t, first.state.ContentSHA256)
+	require.FileExists(t, first.tempPath)
+
+	second, err := refreshHTTPSource(context.Background(), server.Client(), def, first.state, tempDir)
+	require.NoError(t, err)
+	assert.True(t, second.success)
+	assert.False(t, second.changed)
+	assert.Empty(t, second.tempPath)
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

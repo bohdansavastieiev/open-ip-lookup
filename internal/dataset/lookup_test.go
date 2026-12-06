@@ -137,6 +137,27 @@ func TestLookup_ScannerFromPrefix(t *testing.T) {
 	assert.Contains(t, result.Flags, IPFlagScanner)
 }
 
+func TestLookup_CrawlerFromSupernetPreservesNarrowerCloud(t *testing.T) {
+	ds := newTestDataset()
+	ds.prefixes.Insert(netip.MustParsePrefix("9.129.0.0/16"), 0)
+	ds.prefixes.Insert(netip.MustParsePrefix("9.129.128.0/20"), 1)
+	ds.prefixEntries = append(
+		ds.prefixEntries,
+		prefixEntry{flags: IPFlagCrawler, crawlerIndex: 1},
+		prefixEntry{flags: IPFlagDatacenter, cloudProviderIndex: 1},
+	)
+	ds.crawlers = append(ds.crawlers, "OpenAI (ChatGPT-User)")
+	ds.cloudProviders = append(ds.cloudProviders, cloudProviderInfo{provider: "Azure", region: "westus3"})
+
+	result := ds.Lookup(netip.MustParseAddr("9.129.128.1"))
+
+	assert.Equal(t, "OpenAI (ChatGPT-User)", result.Crawler)
+	require.NotNil(t, result.Cloud)
+	assert.Equal(t, "Azure", result.Cloud.Provider)
+	assert.Contains(t, result.Flags, IPFlagDatacenter)
+	assert.Contains(t, result.Flags, IPFlagCrawler)
+}
+
 func TestLookup_ProxyHighConfOverridesLowConf(t *testing.T) {
 	ds := newTestDataset()
 	pfx := netip.MustParsePrefix("192.168.1.0/24")

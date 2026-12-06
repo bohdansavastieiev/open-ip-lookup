@@ -41,6 +41,7 @@ type IPInfo struct {
 	Cloud       *Cloud      `json:"cloud,omitempty"`
 	VPNProvider string      `json:"vpnProvider,omitempty"`
 	Scanner     string      `json:"scanner,omitempty"`
+	Crawler     string      `json:"crawler,omitempty"`
 	HighRisk    []string    `json:"highRisk,omitempty"`
 
 	PublicProxyLastSeen string `json:"publicProxyLastSeen,omitempty"`
@@ -171,6 +172,7 @@ func buildIPInfo(ip netip.Addr, r dataset.IPResult) IPInfo {
 
 	e.VPNProvider = r.VPNProvider
 	e.Scanner = r.Scanner
+	e.Crawler = r.Crawler
 	e.HighRisk = highRiskReasons(r)
 	if !r.PublicProxyLastSeen.IsZero() {
 		e.PublicProxyLastSeen = r.PublicProxyLastSeen.UTC().Format("2006-01-02")

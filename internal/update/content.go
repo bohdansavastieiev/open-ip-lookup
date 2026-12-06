@@ -29,6 +29,13 @@ var validatedOptionalSources = []source.ID{
 	source.SpamhausDROPV4,
 	source.SpamhausDROPV6,
 	source.SpamhausASNDROP,
+	source.GoogleSpecialCrawlers,
+	source.GoogleUserTriggeredFetchers,
+	source.AhrefsCrawlerIPRanges,
+	source.OpenAIAdsBot,
+	source.MistralIndex,
+	source.MistralUser,
+	source.NaverBot,
 }
 
 // validateHTTPArtifact runs before a download replaces the current file. Required sources are loaded

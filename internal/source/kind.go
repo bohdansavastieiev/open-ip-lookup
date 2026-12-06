@@ -5,11 +5,12 @@ type FreshnessKind int
 const (
 	FreshnessKindLastModified FreshnessKind = iota + 1
 	FreshnessKindETag
+	FreshnessKindNone
 )
 
 func (fk FreshnessKind) isValid() bool {
 	switch fk {
-	case FreshnessKindLastModified, FreshnessKindETag:
+	case FreshnessKindLastModified, FreshnessKindETag, FreshnessKindNone:
 		return true
 	default:
 		return false

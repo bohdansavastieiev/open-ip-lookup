@@ -115,6 +115,38 @@ func TestBuildIPInfo_ScannerJSON(t *testing.T) {
 	}
 }
 
+func TestBuildIPInfo_CrawlerJSON(t *testing.T) {
+	tests := []struct {
+		name        string
+		crawler     string
+		wantCrawler any
+	}{
+		{name: "named", crawler: "Googlebot", wantCrawler: "Googlebot"},
+		{name: "unnamed", crawler: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			info := buildIPInfo(netip.MustParseAddr("66.249.66.1"), dataset.IPResult{
+				Kind:    dataset.IPKindRoutable,
+				Flags:   []dataset.IPFlag{dataset.IPFlagCrawler},
+				Crawler: tt.crawler,
+			})
+
+			data, err := json.Marshal(info)
+			require.NoError(t, err)
+			var got map[string]any
+			require.NoError(t, json.Unmarshal(data, &got))
+			assert.Equal(t, []any{"Crawler"}, got["flags"])
+			if tt.crawler == "" {
+				assert.NotContains(t, got, "crawler")
+			} else {
+				assert.Equal(t, tt.wantCrawler, got["crawler"])
+			}
+		})
+	}
+}
+
 func TestBuildIPInfo_PublicProxyLastSeenJSON(t *testing.T) {
 	ip := netip.MustParseAddr("1.2.3.4")
 	seen := buildIPInfo(ip, dataset.IPResult{

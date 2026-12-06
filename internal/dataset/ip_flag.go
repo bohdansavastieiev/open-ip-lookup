@@ -11,6 +11,7 @@ const (
 	IPFlagProxyHighConf
 	IPFlagProxyLowConf
 	IPFlagScanner
+	IPFlagCrawler
 	IPFlagHighRisk
 	IPFlagOFAC
 	IPFlagPossibleOFAC
@@ -29,6 +30,7 @@ var ipFlagDefs = []struct {
 	{IPFlagProxyHighConf, "Proxy"},
 	{IPFlagProxyLowConf, "Possible Proxy"},
 	{IPFlagScanner, "Scanner"},
+	{IPFlagCrawler, "Crawler"},
 	{IPFlagHighRisk, "High Risk"},
 	{IPFlagOFAC, "OFAC"},
 	{IPFlagPossibleOFAC, "Possible OFAC"},

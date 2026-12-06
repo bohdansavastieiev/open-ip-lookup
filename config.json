@@ -46,7 +46,14 @@
             "spamhaus_drop_v6",
             "spamhaus_asndrop",
             "monosans_proxy-list",
-            "cins_army"
+            "cins_army",
+            "google_special-crawlers",
+            "google_user-triggered-fetchers-google",
+            "ahrefs_crawler-ip-ranges",
+            "openai_adsbot",
+            "mistral_index",
+            "mistral_user",
+            "naver_naverbot"
         ]
     }
 }

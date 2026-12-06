@@ -1813,6 +1813,7 @@ function providerSignalPairs(row) {
 		detailPair("VPN provider", entry.vpnProvider),
 		detailPair("Public proxy", publicProxyDetail(entry.publicProxyLastSeen)),
 		detailPair("Scanner", entry.scanner),
+		detailPair("Crawler", entry.crawler),
 		detailPair("High risk", multilineDetail(entry.highRisk)),
 	];
 }

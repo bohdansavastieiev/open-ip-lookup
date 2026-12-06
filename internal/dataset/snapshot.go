@@ -99,6 +99,13 @@ func sourceLoaders(logger *slog.Logger) map[source.ID]loadFunc {
 		source.SpamhausASNDROP:                 loadSourceEntry(loadSpamhausASNDROP),
 		source.MonosansProxyList:               loadSourceEntry(loadRollingIPFile),
 		source.CINSArmy:                        loadSourceEntry(loadRollingIPFile),
+		source.GoogleSpecialCrawlers:           loadSourceEntry(loadCrawlerPrefixes),
+		source.GoogleUserTriggeredFetchers:     loadSourceEntry(loadCrawlerPrefixes),
+		source.AhrefsCrawlerIPRanges:           loadSourceEntry(loadCrawlerPrefixes),
+		source.OpenAIAdsBot:                    loadSourceEntry(loadCrawlerPrefixes),
+		source.MistralIndex:                    loadSourceEntry(loadCrawlerPrefixes),
+		source.MistralUser:                     loadSourceEntry(loadCrawlerPrefixes),
+		source.NaverBot:                        loadSourceEntry(loadCrawlerPrefixes),
 	}
 }
 

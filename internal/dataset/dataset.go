@@ -39,6 +39,7 @@ type Dataset struct {
 	cloudProviders []cloudProviderInfo
 	vpnProviders   []string
 	scanners       []string
+	crawlers       []string
 
 	skippedSources map[source.ID]error
 }
@@ -60,6 +61,7 @@ type prefixEntry struct {
 	cloudProviderIndex uint32
 	vpnProviderIndex   uint32
 	scannerIndex       uint32
+	crawlerIndex       uint32
 }
 
 type ipEntry struct {

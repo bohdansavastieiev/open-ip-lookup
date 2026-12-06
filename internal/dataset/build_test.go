@@ -621,13 +621,12 @@ func TestPickRezmossInfo(t *testing.T) {
 			expect: rezmossInfo{provider: "ovhcloud", region: "fr"},
 		},
 		{
-			name: "crawler wins over hosting cloud",
+			name: "crawler skipped for hosting cloud",
 			infos: []rezmossInfo{
-				{provider: "azure", service: "AzureCloud", region: "eastus"},
-				{provider: "github", service: "actions"},
 				{provider: "bingbot", service: "bingbot"},
+				{provider: "azure", service: "AzureCloud", region: "eastus"},
 			},
-			expect: rezmossInfo{provider: "bingbot", service: "bingbot"},
+			expect: rezmossInfo{provider: "azure", service: "AzureCloud", region: "eastus"},
 		},
 		{
 			name: "aws specific services joined",
@@ -744,6 +743,80 @@ func TestBuildPrefixTable_MergesMISPScannersWithOpenFilters(t *testing.T) {
 	assert.Equal(t, "Coalition", b.ds.scanners[unnamedEntry.scannerIndex-1])
 }
 
+func TestBuildPrefixTable_CrawlersFromRezmossAndDirectFeeds(t *testing.T) {
+	b := newTestBuilder()
+	shared := netip.MustParsePrefix("135.234.64.0/24")
+	apple := netip.MustParsePrefix("17.241.208.160/27")
+	ahrefs := netip.MustParsePrefix("168.100.149.0/24")
+	b.snap = snapshot{
+		source.RezmossCloudProviders: map[netip.Prefix][]rezmossInfo{
+			shared: {
+				{provider: "azure", service: "AzureCloud.westus3", region: "westus3"},
+				{provider: "gptbot", service: "gptbot"},
+				{provider: "gptbot", service: "searchbot"},
+			},
+			apple: {{provider: "applebot", service: "applebot"}},
+		},
+		source.AhrefsCrawlerIPRanges: []netip.Prefix{ahrefs},
+		source.OpenAIAdsBot:          []netip.Prefix{shared},
+	}
+	b.buildPrefixTable()
+
+	sharedIdx, ok := b.ds.prefixes.Get(shared)
+	require.True(t, ok)
+	sharedEntry := b.ds.prefixEntries[sharedIdx]
+	assert.Equal(t, IPFlagDatacenter|IPFlagCrawler, sharedEntry.flags)
+	require.NotZero(t, sharedEntry.cloudProviderIndex)
+	assert.Equal(t, "Azure", b.ds.cloudProviders[sharedEntry.cloudProviderIndex-1].provider)
+	require.NotZero(t, sharedEntry.crawlerIndex)
+	assert.Equal(
+		t,
+		"OpenAI (GPTBot), OpenAI (OAI-SearchBot), OpenAI (OAI-AdsBot)",
+		b.ds.crawlers[sharedEntry.crawlerIndex-1],
+	)
+
+	appleIdx, ok := b.ds.prefixes.Get(apple)
+	require.True(t, ok)
+	appleEntry := b.ds.prefixEntries[appleIdx]
+	assert.Equal(t, IPFlagCrawler, appleEntry.flags)
+	assert.Zero(t, appleEntry.cloudProviderIndex)
+	assert.Equal(t, "Applebot", b.ds.crawlers[appleEntry.crawlerIndex-1])
+
+	ahrefsIdx, ok := b.ds.prefixes.Get(ahrefs)
+	require.True(t, ok)
+	ahrefsEntry := b.ds.prefixEntries[ahrefsIdx]
+	assert.Equal(t, IPFlagCrawler, ahrefsEntry.flags)
+	assert.Equal(t, "AhrefsBot", b.ds.crawlers[ahrefsEntry.crawlerIndex-1])
+}
+
+func TestNormalizeRezmossCrawler(t *testing.T) {
+	tests := []struct {
+		provider string
+		service  string
+		expect   string
+	}{
+		{"googlebot", "googlebot", "Googlebot"},
+		{"bingbot", "bingbot", "Bingbot"},
+		{"applebot", "applebot", "Applebot"},
+		{"duckduckbot", "duckduckbot", "DuckDuckBot"},
+		{"claudebot", "claudebot", "Anthropic (ClaudeBot)"},
+		{"commoncrawl", "ccbot", "Common Crawl (CCBot)"},
+		{"gptbot", "gptbot", "OpenAI (GPTBot)"},
+		{"gptbot", "searchbot", "OpenAI (OAI-SearchBot)"},
+		{"gptbot", "chatgpt-user", "OpenAI (ChatGPT-User)"},
+		{"perplexitybot", "perplexitybot", "PerplexityBot"},
+		{"perplexitybot", "perplexity-user", "Perplexity (Perplexity-User)"},
+		{"amazonbot", "amazonbot", "Amazonbot"},
+		{"amazonbot", "amzn-searchbot", "Amazon (Amzn-SearchBot)"},
+		{"amazonbot", "amzn-user", "Amazon (Amzn-User)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.provider+"/"+tt.service, func(t *testing.T) {
+			assert.Equal(t, tt.expect, normalizeRezmossCrawler(tt.provider, tt.service))
+		})
+	}
+}
+
 func TestBuild_AddVPNProviderDedup(t *testing.T) {
 	b := newTestBuilder()
 	addr1 := netip.MustParseAddr("1.2.3.4")
@@ -858,6 +931,7 @@ func newTestBuilder() builder {
 		cloudSeen:   make(map[cloudProviderInfo]uint32),
 		vpnSeen:     make(map[string]uint32),
 		scannerSeen: make(map[string]uint32),
+		crawlerSeen: make(map[string]uint32),
 	}
 }
 

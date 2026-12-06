@@ -18,6 +18,7 @@ type IPResult struct {
 	Geo         *GeoInfo
 	VPNProvider string
 	Scanner     string
+	Crawler     string
 	HighRisk    *HighRiskInfo
 
 	// PublicProxyLastSeen is the UTC day the IP was last listed as a public proxy exit address.
@@ -105,7 +106,11 @@ func (d *Dataset) Lookup(ip netip.Addr) IPResult {
 		}
 
 		if entry.scannerIndex != 0 {
-			result.Scanner = mergeScannerNames(result.Scanner, d.scanners[entry.scannerIndex-1])
+			result.Scanner = mergeNames(result.Scanner, d.scanners[entry.scannerIndex-1])
+		}
+
+		if entry.crawlerIndex != 0 {
+			result.Crawler = mergeNames(result.Crawler, d.crawlers[entry.crawlerIndex-1])
 		}
 
 		if result.ASN == nil && entry.asn.valid() {

@@ -76,6 +76,11 @@ The application aggregates data from the following public sources. If you use th
 | **monosans** | [Proxy List](https://github.com/monosans/proxy-list) | MIT |
 | **CINS Army** | [CINS Army List](https://cinsscore.com/) ([ci-badguys.txt](https://cinsscore.com/list/ci-badguys.txt)) | Free community threat intelligence, "use in any way you see fit"; data by Sentinel IPS |
 | **Spamhaus** | [DROP (IPv4 & IPv6) & ASN-DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) | [Spamhaus DROP Terms](https://www.spamhaus.org/blocklists/drop-fair-use-policy/); data by The Spamhaus Project |
+| **Google** | [Special Crawlers & User-Triggered Fetchers](https://developers.google.com/crawling/docs/crawlers-fetchers/verify-google-requests) | [CC BY 4.0](https://developers.google.com/terms/site-policies) |
+| **Ahrefs** | [Crawler IP Ranges](https://ahrefs.com/robot) | Published for bot verification |
+| **OpenAI** | [OAI-AdsBot](https://developers.openai.com/api/docs/bots) | Published for bot verification |
+| **Mistral AI** | [MistralAI-Index & MistralAI-User](https://docs.mistral.ai/robots/) | Published for bot verification |
+| **Naver** | [Naver Yeti (`naverbot.json`)](https://searchadvisor.naver.com/guide/seo-basic-firewall) | Published for bot verification |
 
 ## License
 
