@@ -148,6 +148,12 @@ func TestHasMaxMindSources(t *testing.T) {
 	}
 }
 
+func TestHasX4BNetSources(t *testing.T) {
+	assert.False(t, hasX4BNetSources([]source.ID{source.IANASpecialIPv4, source.MaxMindGeoLite2City}))
+	assert.True(t, hasX4BNetSources([]source.ID{source.IANASpecialIPv4, source.X4bnetListsVPNVPNIPv4}))
+	assert.True(t, hasX4BNetSources([]source.ID{source.X4bnetListsVPNDatacenterIPv6}))
+}
+
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }

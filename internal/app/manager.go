@@ -30,6 +30,7 @@ type Manager struct {
 	mu         sync.RWMutex
 	dataset    *dataset.Dataset
 	hasMaxMind bool
+	hasX4BNet  bool
 	shares     *share.Store
 
 	sanctionsNoticeUntil time.Time
@@ -72,6 +73,9 @@ func (m *Manager) Run(ctx context.Context) error {
 			if len(event.Outdated) > 0 {
 				m.notifier.Notify("Sources marked outdated: " + joinSourceIDs(event.Outdated))
 			}
+			if len(event.Stale) > 0 {
+				m.notifier.Notify("Sources stopped updating (stale): " + joinSourceIDs(event.Stale))
+			}
 
 			serverStarted := srv != nil
 			if !shouldLoadDataset(event, serverStarted) {
@@ -88,7 +92,8 @@ func (m *Manager) Run(ctx context.Context) error {
 			}
 
 			if srv != nil {
-				if err := m.switchDataset(ds, hasMaxMindSources(event.Available)); err != nil {
+				hasMaxMind, hasX4BNet := hasMaxMindSources(event.Available), hasX4BNetSources(event.Available)
+				if err := m.switchDataset(ds, hasMaxMind, hasX4BNet); err != nil {
 					return errors.Join(err, m.shutdownServer(srv), m.Close())
 				}
 				continue
@@ -96,6 +101,7 @@ func (m *Manager) Run(ctx context.Context) error {
 
 			m.dataset = ds
 			m.hasMaxMind = hasMaxMindSources(event.Available)
+			m.hasX4BNet = hasX4BNetSources(event.Available)
 			srv, err = server.New(m.cfg.Server, m, m.logger)
 			if err != nil {
 				_ = ds.Close()
@@ -219,13 +225,14 @@ func shouldKeepServingAfterLoadError(serverStarted bool) bool {
 	return serverStarted
 }
 
-func (m *Manager) switchDataset(ds *dataset.Dataset, hasMaxMind bool) error {
+func (m *Manager) switchDataset(ds *dataset.Dataset, hasMaxMind bool, hasX4BNet bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	old := m.dataset
 	m.dataset = ds
 	m.hasMaxMind = hasMaxMind
+	m.hasX4BNet = hasX4BNet
 
 	return old.Close()
 }
@@ -235,6 +242,13 @@ func (m *Manager) HasMaxMind() bool {
 	defer m.mu.RUnlock()
 
 	return m.hasMaxMind
+}
+
+func (m *Manager) HasX4BNet() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.hasX4BNet
 }
 
 func (m *Manager) ShowSanctionsNotice() bool {
@@ -296,6 +310,17 @@ func joinSourceIDs(ids []source.ID) string {
 func hasMaxMindSources(available []source.ID) bool {
 	for _, id := range available {
 		if id == source.MaxMindGeoLite2City || id == source.MaxMindGeoLite2ASN {
+			return true
+		}
+	}
+	return false
+}
+
+func hasX4BNetSources(available []source.ID) bool {
+	for _, id := range available {
+		switch id {
+		case source.X4bnetListsVPNVPNIPv4, source.X4bnetListsVPNDatacenterIPv4,
+			source.X4bnetListsVPNVPNIPv6, source.X4bnetListsVPNDatacenterIPv6:
 			return true
 		}
 	}

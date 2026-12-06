@@ -17,6 +17,7 @@ type Definition struct {
 	ArtifactKind     ArtifactKind
 	AuthKind         AuthKind
 	outdatedInterval time.Duration
+	staleInterval    time.Duration
 }
 
 const (
@@ -28,8 +29,12 @@ const (
 	MaxMindGeoLite2ASN           ID = "maxmind_geolite2_asn"
 	DanTorExit                   ID = "dan_tor_exit"
 	DanTorFull                   ID = "dan_tor_full"
+	TorProjectExitIPv4           ID = "torproject_exit_ipv4"
+	TorProjectOnionooDetails     ID = "torproject_onionoo_details"
 	X4bnetListsVPNVPNIPv4        ID = "x4bnet_lists-vpn_vpn-ipv4"
 	X4bnetListsVPNDatacenterIPv4 ID = "x4bnet_lists-vpn_datacenter-ipv4"
+	X4bnetListsVPNVPNIPv6        ID = "x4bnet_lists-vpn_vpn-ipv6"
+	X4bnetListsVPNDatacenterIPv6 ID = "x4bnet_lists-vpn_datacenter-ipv6"
 	TobilgCloudProviderRanges    ID = "tobilg_public-cloud-provider-ip-ranges_all"
 	RezmossCloudProviders        ID = "rezmoss_cloud-provider-ip-addresses_all-providers"
 	Az0VPNIP                     ID = "az0_vpn-ip_ip"
@@ -44,10 +49,12 @@ const (
 )
 
 const (
-	oneDay    = 24 * time.Hour
-	threeDays = 3 * oneDay
-	sevenDays = 7 * oneDay
-	none      = 0
+	oneDay         = 24 * time.Hour
+	threeDays      = 3 * oneDay
+	sevenDays      = 7 * oneDay
+	twentyFiveDays = 25 * oneDay
+	thirtyDays     = 30 * oneDay
+	none           = 0
 )
 
 var allDefinitions = []Definition{
@@ -59,6 +66,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: none,
+		staleInterval:    none,
 	},
 	{
 		ID:               IANASpecialIPv6,
@@ -68,6 +76,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: none,
+		staleInterval:    none,
 	},
 	{
 		ID:               CymruFullBogonsIPv4,
@@ -77,6 +86,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: threeDays,
+		staleInterval:    thirtyDays,
 	},
 	{
 		ID:               CymruFullBogonsIPv6,
@@ -86,6 +96,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: threeDays,
+		staleInterval:    thirtyDays,
 	},
 	{
 		ID:               MaxMindGeoLite2City,
@@ -96,6 +107,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindTarGzFile,
 		AuthKind:         AuthKindMaxMind,
 		outdatedInterval: sevenDays,
+		staleInterval:    twentyFiveDays,
 	},
 	{
 		ID:               MaxMindGeoLite2ASN,
@@ -106,6 +118,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindTarGzFile,
 		AuthKind:         AuthKindMaxMind,
 		outdatedInterval: sevenDays,
+		staleInterval:    twentyFiveDays,
 	},
 	{
 		ID:               DanTorExit,
@@ -115,6 +128,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: threeDays,
+		staleInterval:    none,
 	},
 	{
 		ID:               DanTorFull,
@@ -124,6 +138,27 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: threeDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               TorProjectExitIPv4,
+		LocalBaseName:    "torproject_exit_ipv4.txt",
+		URL:              "https://check.torproject.org/torbulkexitlist",
+		FreshnessKind:    FreshnessKindLastModified,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: threeDays,
+		staleInterval:    thirtyDays,
+	},
+	{
+		ID:               TorProjectOnionooDetails,
+		LocalBaseName:    "torproject_onionoo_details.json",
+		URL:              "https://onionoo.torproject.org/details?type=relay&running=true&fields=exit_addresses,or_addresses,flags,exit_policy_v6_summary",
+		FreshnessKind:    FreshnessKindLastModified,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: threeDays,
+		staleInterval:    thirtyDays,
 	},
 	{
 		ID:               X4bnetListsVPNVPNIPv4,
@@ -133,6 +168,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    none,
 	},
 	{
 		ID:               X4bnetListsVPNDatacenterIPv4,
@@ -142,6 +178,27 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               X4bnetListsVPNVPNIPv6,
+		LocalBaseName:    "x4bnet_lists-vpn_vpn-ipv6.txt",
+		URL:              "https://raw.githubusercontent.com/X4BNet/lists_vpn/refs/heads/main/output/vpn/ipv6.txt",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
+	},
+	{
+		ID:               X4bnetListsVPNDatacenterIPv6,
+		LocalBaseName:    "x4bnet_lists-vpn_datacenter-ipv6.txt",
+		URL:              "https://raw.githubusercontent.com/X4BNet/lists_vpn/refs/heads/main/output/datacenter/ipv6.txt",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: sevenDays,
+		staleInterval:    none,
 	},
 	{
 		ID:               TobilgCloudProviderRanges,
@@ -151,6 +208,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    none,
 	},
 	{
 		ID:               RezmossCloudProviders,
@@ -160,6 +218,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    thirtyDays,
 	},
 	{
 		ID:               Az0VPNIP,
@@ -169,6 +228,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    thirtyDays,
 	},
 	{
 		ID:               Az0VPNHostname,
@@ -178,6 +238,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    none,
 	},
 	{
 		ID:               AvastelBotIPsLists1Day,
@@ -187,6 +248,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    thirtyDays,
 	},
 	{
 		ID:               AvastelBotIPsLists5Day,
@@ -196,6 +258,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    thirtyDays,
 	},
 	{
 		ID:               AvastelBotIPsLists8Day,
@@ -205,6 +268,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    thirtyDays,
 	},
 	{
 		ID:               BountyyfiBadASNListAll,
@@ -214,6 +278,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: none,
+		staleInterval:    none,
 	},
 	{
 		ID:               UmkusIPIndexASNDCs,
@@ -223,6 +288,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    none,
 	},
 	{
 		ID:               IPVerseASIPBlocksAll,
@@ -232,6 +298,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindTarGzDir,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    thirtyDays,
 	},
 	{
 		ID:               IPVerseASMetadataAll,
@@ -241,6 +308,7 @@ var allDefinitions = []Definition{
 		ArtifactKind:     ArtifactKindDirectFile,
 		AuthKind:         AuthKindNone,
 		outdatedInterval: sevenDays,
+		staleInterval:    thirtyDays,
 	},
 }
 
@@ -291,6 +359,16 @@ func (d Definition) OutdatedInterval() (time.Duration, bool) {
 	}
 
 	return d.outdatedInterval, true
+}
+
+// StaleInterval reports how long a source may keep serving unchanged content before its upstream
+// is considered to have stopped updating.
+func (d Definition) StaleInterval() (time.Duration, bool) {
+	if d.staleInterval <= 0 {
+		return 0, false
+	}
+
+	return d.staleInterval, true
 }
 
 func buildDefinitionsByID(allDefinitions []Definition) map[ID]Definition {

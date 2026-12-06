@@ -20,6 +20,7 @@ import (
 
 type fakeLookupService struct {
 	hasMaxMind        bool
+	hasX4BNet         bool
 	report            *report.Report
 	ipInfo            report.IPInfo
 	createdShare      share.Created
@@ -38,6 +39,10 @@ type fakeLookupService struct {
 
 func (s *fakeLookupService) HasMaxMind() bool {
 	return s.hasMaxMind
+}
+
+func (s *fakeLookupService) HasX4BNet() bool {
+	return s.hasX4BNet
 }
 
 func (s *fakeLookupService) ShowSanctionsNotice() bool {
@@ -89,6 +94,31 @@ func TestHome_RendersMaxMindAttributionWhenAvailable(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, res.Code)
 			assert.Equal(t, tt.want, strings.Contains(res.Body.String(), "GeoLite2 data"))
+		})
+	}
+}
+
+func TestHome_RendersIPLocateAttributionWhenX4BNetAvailable(t *testing.T) {
+	tests := []struct {
+		name      string
+		hasX4BNet bool
+		want      bool
+	}{
+		{name: "with X4BNet", hasX4BNet: true, want: true},
+		{name: "without X4BNet", hasX4BNet: false, want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &fakeLookupService{hasX4BNet: tt.hasX4BNet}
+			srv := newTestServer(t, svc)
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			res := httptest.NewRecorder()
+
+			srv.httpServer.Handler.ServeHTTP(res, req)
+
+			require.Equal(t, http.StatusOK, res.Code)
+			assert.Equal(t, tt.want, strings.Contains(res.Body.String(), "IPLocate.io"))
 		})
 	}
 }

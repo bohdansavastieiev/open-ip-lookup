@@ -2,6 +2,8 @@ package update
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -40,7 +42,7 @@ func refreshHTTPSource(
 		return handleConfigError(savedState, time.Now().UTC(), err), nil
 	}
 	if savedState.HasLocalArtifact {
-		setNotModifiedPreconditionHeader(req.Header, savedState.ETag, savedState.LastModified)
+		setNotModifiedPreconditionHeader(req.Header, definition.FreshnessKind, savedState)
 	}
 
 	checksum, err := fetchExpectedChecksum(ctx, client, definition)
@@ -57,6 +59,9 @@ func refreshHTTPSource(
 	completedAt := time.Now().UTC()
 	switch resp.StatusCode {
 	case http.StatusNotModified:
+		if !savedState.HasLocalArtifact {
+			return handleUnexpectedResponse(savedState, completedAt, resp.StatusCode), nil
+		}
 		return handleNotModifiedResponse(savedState, completedAt), nil
 	case http.StatusOK:
 		return handleOKResponse(savedState, completedAt, resp, tempDir, definition, checksum)
@@ -101,10 +106,12 @@ func handleOKResponse(
 ) (sourceUpdateResult, error) {
 	var tempPath string
 	var err error
+	hash := sha256.New()
+	body := io.TeeReader(resp.Body, hash)
 	if definition.AuthKind == source.AuthKindMaxMind {
-		tempPath, err = writeTempMaxMindArtifact(resp.Body, tempDir, definition, checksum)
+		tempPath, err = writeTempMaxMindArtifact(body, tempDir, definition, checksum)
 	} else {
-		tempPath, err = writeTempHTTPArtifact(resp.Body, tempDir, definition)
+		tempPath, err = writeTempHTTPArtifact(body, tempDir, definition)
 	}
 	if err != nil {
 		if errors.Is(err, errInvalidArchive) ||
@@ -131,6 +138,16 @@ func handleOKResponse(
 		_ = os.RemoveAll(tempPath)
 		return handleFreshnessError(savedState, completedAt, err), nil
 	}
+
+	contentSHA256 := hex.EncodeToString(hash.Sum(nil))
+	if savedState.HasLocalArtifact && contentSHA256 == savedState.ContentSHA256 {
+		_ = os.RemoveAll(tempPath)
+		state.LastDownloadedAt = savedState.LastDownloadedAt
+		return sourceUpdateResult{state: state, success: true}, nil
+	}
+	state.ContentSHA256 = contentSHA256
+	state.LastChangedAt = contentChangedAt(definition.ID, tempPath, state.LastModified, completedAt)
+	state.StaleReportedAt = time.Time{}
 
 	return sourceUpdateResult{
 		state:     state,
@@ -281,12 +298,35 @@ func isRetryableHTTPStatus(statusCode int) bool {
 		statusCode >= http.StatusInternalServerError
 }
 
-func setNotModifiedPreconditionHeader(headers http.Header, etag string, lastModified time.Time) {
-	if etag != "" {
-		headers.Set("If-None-Match", etag)
-		return
+// setNotModifiedPreconditionHeader sends only the validator the source is tracked by. A server may
+// change its ETag with the response encoding, so a Last-Modified source is not asked by ETag.
+func setNotModifiedPreconditionHeader(headers http.Header, kind source.FreshnessKind, state sourceState) {
+	switch kind {
+	case source.FreshnessKindETag:
+		if state.ETag != "" {
+			headers.Set("If-None-Match", state.ETag)
+		}
+	case source.FreshnessKindLastModified:
+		if !state.LastModified.IsZero() {
+			headers.Set("If-Modified-Since", state.LastModified.UTC().Format(http.TimeFormat))
+		}
 	}
-	if !lastModified.IsZero() {
-		headers.Set("If-Modified-Since", lastModified.UTC().Format(http.TimeFormat))
+}
+
+// contentChangedAt prefers the update time written in the file, then the Last-Modified header, and
+// falls back to the download time. It never returns a time after the download.
+func contentChangedAt(id source.ID, path string, lastModified time.Time, completedAt time.Time) time.Time {
+	changedAt, err := extractUpdatedAt(id, path)
+	if err != nil || !isStorableTime(changedAt) {
+		changedAt = lastModified
 	}
+	if !isStorableTime(changedAt) || changedAt.After(completedAt) {
+		return completedAt
+	}
+	return changedAt
+}
+
+// isStorableTime reports whether t is set and fits the JSON time format of the state file.
+func isStorableTime(t time.Time) bool {
+	return !t.IsZero() && t.Year() >= 1 && t.Year() <= 9999
 }

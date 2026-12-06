@@ -250,6 +250,24 @@ func TestStateValidate_ReturnsErrorForInvalidSourceStates(t *testing.T) {
 			want: stateErrSuccessAtNotBeforeOutdated,
 		},
 		{
+			name: "content hash without changed_at",
+			st:   sourceState{ContentSHA256: "abc"},
+			want: stateErrContentHashWithoutChangedAt,
+		},
+		{
+			name: "changed_at after checked_at",
+			st: sourceState{
+				LastCheckedAt: now,
+				LastChangedAt: now.Add(time.Minute),
+			},
+			want: stateErrChangedAtAfterCheckedAt,
+		},
+		{
+			name: "stale without changed_at",
+			st:   sourceState{StaleReportedAt: now},
+			want: stateErrStaleWithoutChangedAt,
+		},
+		{
 			name: "success_at after outdated_at",
 			st: sourceState{
 				LastCheckedAt:    now.Add(2 * time.Hour),

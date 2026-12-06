@@ -51,7 +51,7 @@ The lists live in `internal/dataset/ofac.go` and are updated by hand. A daily wa
 
 ## Alerts
 
-Alerts about OFAC program changes and outdated sources are always written to the log. To also receive them and every logged error in Telegram, create a bot with [@BotFather](https://t.me/BotFather) and set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`.
+Alerts about OFAC program changes, outdated sources and stale sources are always written to the log. A source is outdated when it keeps failing to download and its copy is dropped, and stale when it still downloads but its content has not changed for longer than expected. To also receive them and every logged error in Telegram, create a bot with [@BotFather](https://t.me/BotFather) and set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`.
 
 ## Data Sources
 
@@ -63,13 +63,11 @@ The application aggregates data from the following public sources. If you use th
 | **IANA** | [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry), [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry) | Public Domain |
 | **Team Cymru** | [IPv4 & IPv6 Full Bogons](https://www.team-cymru.com/bogons/) | Free to Use |
 | **IPverse** | [AS IP Blocks](https://github.com/ipverse/as-ip-blocks), [Metadata](https://github.com/ipverse/as-metadata) | CC0 1.0 Universal |
-| **Umkus IP Index** | [ASN Datacenters](https://github.com/Umkus/ip-index) | GPL-3.0 |
-| **bountyyfi** | [Bad ASN List](https://github.com/bountyyfi/bad-asn-list) | MIT |
-| **X4BNet** | [VPN & Datacenter IPv4](https://github.com/X4BNet/lists_vpn) | MIT |
+| **X4BNet** | [VPN & Datacenter IPv4 & IPv6](https://github.com/X4BNet/lists_vpn) | MIT; includes [IPLocate.io](https://www.iplocate.io) data under CC BY-SA 4.0 |
 | **az0** | [VPN IPs & Hostnames](https://github.com/az0/vpn_ip) | GPL-3.0 |
 | **tobilg** | [Cloud Provider IPs](https://github.com/tobilg/public-cloud-provider-ip-ranges) | MIT |
 | **rezmoss** | [Cloud Provider IPs](https://github.com/rezmoss/cloud-provider-ip-addresses) | CC0 1.0 Universal |
-| **dan.me.uk** | [Tor Nodes](https://www.dan.me.uk/tornodes) | Terms of Use |
+| **Tor Project** | [Exit List](https://check.torproject.org/torbulkexitlist), [Onionoo Relays](https://metrics.torproject.org/onionoo.html) | CC0 1.0 Universal |
 | **avastel** | [Bot IPs Lists](https://github.com/antoinevastel/avastel-bot-ips-lists) | MIT |
 
 ## License

@@ -68,6 +68,16 @@ func TestNewNotModifiedSourceState_UpdatesSuccessTimesAndClearsErrors(t *testing
 	assert.False(t, got.RetryableFailure)
 	assert.Equal(t, previous.LastDownloadedAt, got.LastDownloadedAt)
 	assert.Nil(t, got.ConsecutiveErrors)
+	assert.Equal(t, completedAt, got.LastChangedAt)
+}
+
+func TestNewNotModifiedSourceState_KeepsLastChangedAt(t *testing.T) {
+	lastChangedAt := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	previous := sourceState{HasLocalArtifact: true, LastChangedAt: lastChangedAt}
+
+	got := newNotModifiedSourceState(previous, time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC))
+
+	assert.Equal(t, lastChangedAt, got.LastChangedAt)
 }
 
 func TestNewOKSourceState_UpdatesValidatorsAndClearsErrors(t *testing.T) {

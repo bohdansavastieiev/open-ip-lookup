@@ -55,10 +55,48 @@ func TestRefreshHTTPSource_DownloadsBodyAndUpdatesStateOn200(t *testing.T) {
 	assertTimeBetween(t, got.state.LastSuccessAt, start, end)
 	assertTimeBetween(t, got.state.LastDownloadedAt, start, end)
 	assert.Nil(t, got.state.ConsecutiveErrors)
+	assert.Equal(t, fmt.Sprintf("%x", sha256.Sum256([]byte("1.1.1.1\n"))), got.state.ContentSHA256)
+	assert.Equal(t, lastModified, got.state.LastChangedAt)
 
 	data, err := os.ReadFile(got.tempPath)
 	require.NoError(t, err)
 	assert.Equal(t, "1.1.1.1\n", string(data))
+}
+
+func TestRefreshHTTPSource_UnchangedContentKeepsArtifactAndChangedAt(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", "etag-2")
+		_, _ = w.Write([]byte("1.1.1.1\n"))
+	}))
+	defer server.Close()
+
+	def := testHTTPSourceDefinition(source.DanTorFull, server.URL)
+	previousAt := time.Date(2026, 4, 18, 11, 0, 0, 0, time.UTC)
+	previous := sourceState{
+		HasLocalArtifact: true,
+		ETag:             "etag-1",
+		ContentSHA256:    fmt.Sprintf("%x", sha256.Sum256([]byte("1.1.1.1\n"))),
+		LastChangedAt:    previousAt.Add(-time.Hour),
+		StaleReportedAt:  previousAt,
+		LastCheckedAt:    previousAt,
+		LastSuccessAt:    previousAt,
+		LastDownloadedAt: previousAt,
+	}
+	tempDir := t.TempDir()
+	got, err := refreshHTTPSource(context.Background(), server.Client(), def, previous, tempDir)
+
+	require.NoError(t, err)
+	assert.True(t, got.success)
+	assert.False(t, got.changed)
+	assert.Empty(t, got.tempPath)
+	assert.Equal(t, "etag-2", got.state.ETag)
+	assert.True(t, got.state.LastCheckedAt.After(previousAt))
+	assert.Equal(t, previous.LastDownloadedAt, got.state.LastDownloadedAt)
+	assert.Equal(t, previous.LastChangedAt, got.state.LastChangedAt)
+	assert.Equal(t, previous.StaleReportedAt, got.state.StaleReportedAt)
+	entries, err := os.ReadDir(tempDir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
 }
 
 func TestRefreshHTTPSource_UsesIfNoneMatchAndHandles304(t *testing.T) {
@@ -106,7 +144,7 @@ func TestRefreshHTTPSource_UsesIfNoneMatchAndHandles304(t *testing.T) {
 	assert.Nil(t, got.state.ConsecutiveErrors)
 }
 
-func TestRefreshHTTPSource_UsesIfModifiedSinceWhenNoETag(t *testing.T) {
+func TestRefreshHTTPSource_UsesIfModifiedSinceForLastModifiedSource(t *testing.T) {
 	previousLastModified := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Empty(t, r.Header.Get("If-None-Match"))
@@ -119,10 +157,11 @@ func TestRefreshHTTPSource_UsesIfModifiedSinceWhenNoETag(t *testing.T) {
 	}))
 	defer server.Close()
 
-	def := testHTTPSourceDefinition(source.DanTorExit, server.URL)
+	def := testHTTPSourceDefinition(source.TorProjectExitIPv4, server.URL)
 	lastSuccessAt := time.Date(2026, 4, 18, 11, 0, 0, 0, time.UTC)
 	previous := sourceState{
 		HasLocalArtifact: true,
+		ETag:             `"471e-661f401448e9d-gzip"`,
 		LastModified:     previousLastModified,
 		LastCheckedAt:    lastSuccessAt,
 		LastSuccessAt:    lastSuccessAt,
@@ -371,6 +410,7 @@ func TestRefreshHTTPSource_ExtractsTarGzDir(t *testing.T) {
 	assert.True(t, got.success)
 	assert.True(t, got.changed)
 	assert.Equal(t, "etag-1", got.state.ETag)
+	assert.Equal(t, fmt.Sprintf("%x", sha256.Sum256(archive)), got.state.ContentSHA256)
 	data, err := os.ReadFile(filepath.Join(got.tempPath, "1", "aggregated.json"))
 	require.NoError(t, err)
 	assert.Equal(t, "body", string(data))
@@ -473,6 +513,7 @@ func TestRefreshHTTPSource_RejectsRequiredSourceThatFailsToLoad(t *testing.T) {
 }
 
 func TestRefreshHTTPSource_MaxMindHandlesNotModified(t *testing.T) {
+	lastModified := time.Date(2026, 4, 17, 10, 0, 0, 0, time.UTC)
 	t.Setenv(maxMindAccountIDEnv, "account")
 	t.Setenv(maxMindLicenseKeyEnv, "license")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -480,7 +521,7 @@ func TestRefreshHTTPSource_MaxMindHandlesNotModified(t *testing.T) {
 			_, _ = w.Write([]byte("0000000000000000000000000000000000000000000000000000000000000000"))
 			return
 		}
-		assert.Equal(t, "etag-1", r.Header.Get("If-None-Match"))
+		assert.Equal(t, lastModified.Format(http.TimeFormat), r.Header.Get("If-Modified-Since"))
 		w.WriteHeader(http.StatusNotModified)
 	}))
 	defer server.Close()
@@ -491,6 +532,7 @@ func TestRefreshHTTPSource_MaxMindHandlesNotModified(t *testing.T) {
 	previous := sourceState{
 		HasLocalArtifact: true,
 		ETag:             "etag-1",
+		LastModified:     lastModified,
 		LastDownloadedAt: time.Now().UTC().Add(-time.Hour),
 		LastSuccessAt:    time.Now().UTC().Add(-time.Hour),
 		LastCheckedAt:    time.Now().UTC().Add(-time.Hour),
@@ -736,29 +778,112 @@ func TestRefreshHTTPSource_MaxMindRejectsMissingOrMultipleMMDBs(t *testing.T) {
 	}
 }
 
-func TestSetNotModifiedPreconditionHeader_PrefersETag(t *testing.T) {
-	req, err := http.NewRequest(http.MethodGet, "https://example.com", nil)
-	require.NoError(t, err)
+func TestSetNotModifiedPreconditionHeader_UsesSourceFreshnessKind(t *testing.T) {
+	lastModified := time.Date(2026, 4, 17, 10, 0, 0, 0, time.UTC)
+	state := sourceState{ETag: "etag-1", LastModified: lastModified}
+	tests := []struct {
+		name                string
+		kind                source.FreshnessKind
+		wantIfNoneMatch     string
+		wantIfModifiedSince string
+	}{
+		{name: "ETag", kind: source.FreshnessKindETag, wantIfNoneMatch: "etag-1"},
+		{
+			name:                "Last-Modified",
+			kind:                source.FreshnessKindLastModified,
+			wantIfModifiedSince: lastModified.Format(http.TimeFormat),
+		},
+	}
 
-	setNotModifiedPreconditionHeader(
-		req.Header,
-		"etag-1",
-		time.Date(2026, 4, 17, 10, 0, 0, 0, time.UTC),
-	)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			headers := http.Header{}
+			setNotModifiedPreconditionHeader(headers, tt.kind, state)
 
-	assert.Equal(t, "etag-1", req.Header.Get("If-None-Match"))
-	assert.Empty(t, req.Header.Get("If-Modified-Since"))
+			assert.Equal(t, tt.wantIfNoneMatch, headers.Get("If-None-Match"))
+			assert.Equal(t, tt.wantIfModifiedSince, headers.Get("If-Modified-Since"))
+		})
+	}
+
+	t.Run("skips empty validators", func(t *testing.T) {
+		for _, kind := range []source.FreshnessKind{
+			source.FreshnessKindETag,
+			source.FreshnessKindLastModified,
+		} {
+			headers := http.Header{}
+			setNotModifiedPreconditionHeader(headers, kind, sourceState{})
+
+			assert.Empty(t, headers.Get("If-None-Match"))
+			assert.Empty(t, headers.Get("If-Modified-Since"))
+		}
+	})
 }
 
-func TestSetNotModifiedPreconditionHeader_UsesLastModifiedWithoutETag(t *testing.T) {
-	req, err := http.NewRequest(http.MethodGet, "https://example.com", nil)
+func TestRefreshHTTPSource_RejectsNotModifiedWithoutLocalArtifact(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer server.Close()
+
+	def := testHTTPSourceDefinition(source.CymruFullBogonsIPv4, server.URL)
+	got, err := refreshHTTPSource(
+		context.Background(),
+		server.Client(),
+		def,
+		sourceState{},
+		t.TempDir(),
+	)
+
 	require.NoError(t, err)
+	assert.False(t, got.success)
+	assert.False(t, got.changed)
+	require.Len(t, got.state.ConsecutiveErrors, 1)
+	assert.Equal(t, errorKindHTTPStatus, got.state.ConsecutiveErrors[0].Kind)
+}
 
-	lastModified := time.Date(2026, 4, 17, 10, 0, 0, 0, time.UTC)
-	setNotModifiedPreconditionHeader(req.Header, "", lastModified)
+func TestContentChangedAt(t *testing.T) {
+	completedAt := time.Date(2026, 4, 18, 12, 0, 0, 0, time.UTC)
+	lastModified := completedAt.Add(-time.Hour)
+	cymruPath := filepath.Join("testdata", "cymru.txt")
+	danPath := filepath.Join(t.TempDir(), "dan.txt")
+	require.NoError(t, os.WriteFile(danPath, []byte("1.1.1.1\n"), 0o600))
+	tests := []struct {
+		name         string
+		id           source.ID
+		path         string
+		lastModified time.Time
+		want         time.Time
+	}{
+		{
+			name:         "file timestamp",
+			id:           source.CymruFullBogonsIPv4,
+			path:         cymruPath,
+			lastModified: lastModified,
+			want:         time.Unix(1772427301, 0).UTC(),
+		},
+		{
+			name:         "Last-Modified",
+			id:           source.DanTorFull,
+			path:         danPath,
+			lastModified: lastModified,
+			want:         lastModified,
+		},
+		{name: "download time", id: source.DanTorFull, path: danPath, want: completedAt},
+		{
+			name:         "future Last-Modified",
+			id:           source.DanTorFull,
+			path:         danPath,
+			lastModified: completedAt.Add(time.Hour),
+			want:         completedAt,
+		},
+	}
 
-	assert.Equal(t, lastModified.Format(http.TimeFormat), req.Header.Get("If-Modified-Since"))
-	assert.Empty(t, req.Header.Get("If-None-Match"))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := contentChangedAt(tt.id, tt.path, tt.lastModified, completedAt)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

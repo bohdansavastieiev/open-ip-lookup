@@ -160,6 +160,10 @@ func readTarGz(body io.Reader, handle tarEntryHandler) error {
 	if files == 0 {
 		return fmt.Errorf("%w: %w", errInvalidArchive, errEmptyArchive)
 	}
+	// Reading the gzip stream to its end checks its CRC and lets the caller hash the full body.
+	if _, err := copyWithLimit(io.Discard, gz, maxArchiveTotalBytes); err != nil {
+		return fmt.Errorf("%w: read gzip trailer: %w", errInvalidArchive, err)
+	}
 	return nil
 }
 

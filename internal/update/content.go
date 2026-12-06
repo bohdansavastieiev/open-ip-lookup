@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/dataset"
@@ -14,14 +15,20 @@ import (
 
 var errInvalidDanIPList = errors.New("dan response is not an IP list")
 
+var validatedOptionalSources = []source.ID{
+	source.TorProjectExitIPv4,
+	source.TorProjectOnionooDetails,
+}
+
 // validateHTTPArtifact runs before a download replaces the current file. Required sources are loaded
-// in full, so a broken file never reaches the disk and the dataset can always start. The others are
-// cheap to skip at load time, and parsing their large files twice would cost memory.
+// in full, so a broken file never reaches the disk and the dataset can always start. Tor Project
+// sources are loaded in full too, matching the old Dan check. The others are cheap to skip at load
+// time, and parsing their large files twice would cost memory.
 func validateHTTPArtifact(definition source.Definition, path string) error {
 	switch {
 	case definition.ID == source.DanTorExit || definition.ID == source.DanTorFull:
 		return validateDanIPList(path)
-	case dataset.RequiresSource(definition.ID):
+	case dataset.RequiresSource(definition.ID) || slices.Contains(validatedOptionalSources, definition.ID):
 		return dataset.ValidateSource(definition.ID, path)
 	default:
 		return nil

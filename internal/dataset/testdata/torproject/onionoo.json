@@ -1,0 +1,13 @@
+{"version":"8.0",
+"relays_published":"2026-12-06 09:00:00",
+"relays":[
+{"or_addresses":["192.0.2.1:9001","[2001:db8::1]:9001"],"flags":["Fast","Running","Valid"]},
+{"or_addresses":["192.0.2.2:443","[2001:db8::2]:443"],"exit_addresses":["192.0.2.2"],"flags":["Exit","Running"],"exit_policy_v6_summary":{"accept":["80","443"]}},
+{"or_addresses":["192.0.2.3:443","[2001:db8::3]:443"],"exit_addresses":["198.51.100.3"],"flags":["Exit","Running"],"exit_policy_v6_summary":{"reject":["25"]}},
+{"or_addresses":["192.0.2.4:443","[2001:db8::4]:443"],"exit_addresses":["192.0.2.4"],"flags":["Exit","Running"],"exit_policy_v6_summary":{"reject":["1-65535"]}},
+{"or_addresses":["192.0.2.5:443","[2001:db8::5]:443"],"exit_addresses":["192.0.2.5"],"flags":["Exit","Running"]},
+{"or_addresses":["192.0.2.2:9002"],"flags":["Running"]}
+],
+"bridges_published":"2026-12-06 09:00:00",
+"bridges":[]
+}

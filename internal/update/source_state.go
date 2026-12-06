@@ -9,8 +9,15 @@ import (
 type sourceState struct {
 	HasLocalArtifact bool `json:"has_local_artifact,omitempty"`
 
-	ETag         string    `json:"etag,omitempty"`
-	LastModified time.Time `json:"last_modified"`
+	ETag          string    `json:"etag,omitempty"`
+	LastModified  time.Time `json:"last_modified"`
+	ContentSHA256 string    `json:"content_sha256,omitempty"`
+
+	// LastChangedAt is when the content last changed upstream, or when tracking started for a
+	// source downloaded before it was recorded. StaleReportedAt is set once a source has gone
+	// unchanged for longer than its stale interval and is cleared when the content changes.
+	LastChangedAt   time.Time `json:"last_changed_at,omitzero"`
+	StaleReportedAt time.Time `json:"stale_reported_at,omitzero"`
 
 	LastCheckedAt     time.Time          `json:"last_checked_at"`
 	LastSuccessAt     time.Time          `json:"last_success_at"`
@@ -26,6 +33,9 @@ func newNotModifiedSourceState(previous sourceState, completedAt time.Time) sour
 	state.LastSuccessAt = completedAt
 	state.RetryableFailure = false
 	state.ConsecutiveErrors = nil
+	if state.LastChangedAt.IsZero() {
+		state.LastChangedAt = completedAt
+	}
 	return state
 }
 

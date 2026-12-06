@@ -81,6 +81,25 @@ func TestBuildPrefixTable_MergesOverlappingPrefixes(t *testing.T) {
 	assert.Equal(t, IPFlagVPN|IPFlagDatacenter, entry.flags)
 }
 
+func TestBuildPrefixTable_SetsFlagsFromX4bnetIPv6(t *testing.T) {
+	b := newTestBuilder()
+	vpnPfx := netip.MustParsePrefix("2001:db8:1::/48")
+	dcPfx := netip.MustParsePrefix("2001:db8:2::/48")
+	snap := snapshot{
+		source.X4bnetListsVPNVPNIPv6:        []netip.Prefix{vpnPfx},
+		source.X4bnetListsVPNDatacenterIPv6: []netip.Prefix{dcPfx},
+	}
+	b.snap = snap
+	b.buildPrefixTable()
+
+	vpnIndex, ok := b.ds.prefixes.Get(vpnPfx)
+	require.True(t, ok)
+	assert.Equal(t, IPFlagVPN, b.ds.prefixEntries[vpnIndex].flags)
+	dcIndex, ok := b.ds.prefixes.Get(dcPfx)
+	require.True(t, ok)
+	assert.Equal(t, IPFlagDatacenter, b.ds.prefixEntries[dcIndex].flags)
+}
+
 func TestBuildPrefixTable_SetsASNFromIPverse(t *testing.T) {
 	b := newTestBuilder()
 	pfx := netip.MustParsePrefix("1.0.0.0/24")
@@ -163,6 +182,21 @@ func TestBuildIPMap_TorExitWithoutFull(t *testing.T) {
 	entryIndex, ok := b.ds.ips[addr]
 	require.True(t, ok)
 	assert.Equal(t, IPFlagTorExit, b.ds.ipEntries[entryIndex].flags)
+}
+
+func TestBuildIPMap_TorProjectMergesOnionooAndExitList(t *testing.T) {
+	b := newTestBuilder()
+	relay := netip.MustParseAddr("192.0.2.1")
+	exit := netip.MustParseAddr("192.0.2.2")
+	snap := snapshot{
+		source.TorProjectOnionooDetails: map[netip.Addr]IPFlag{relay: IPFlagTorRelay, exit: IPFlagTorRelay},
+		source.TorProjectExitIPv4:       []netip.Addr{exit},
+	}
+	b.snap = snap
+	b.buildIPMap()
+
+	assert.Equal(t, IPFlagTorRelay, b.ds.ipEntries[b.ds.ips[relay]].flags)
+	assert.Equal(t, IPFlagTorExit, b.ds.ipEntries[b.ds.ips[exit]].flags)
 }
 
 func TestBuildIPMap_SetsVPNProvider(t *testing.T) {

@@ -21,6 +21,9 @@ const (
 	stateErrOutdatedWithArtifact         stateValidationCode = "outdated_with_artifact"
 	stateErrOutdatedWithoutCheckedAt     stateValidationCode = "outdated_without_checked_at"
 	stateErrSuccessAtNotBeforeOutdated   stateValidationCode = "success_at_not_before_outdated"
+	stateErrContentHashWithoutChangedAt  stateValidationCode = "content_hash_without_changed_at"
+	stateErrChangedAtAfterCheckedAt      stateValidationCode = "changed_at_after_checked_at"
+	stateErrStaleWithoutChangedAt        stateValidationCode = "stale_without_changed_at"
 
 	stateErrConsecutiveUnknownKind     stateValidationCode = "error_unknown_kind"
 	stateErrConsecutiveWithoutMessage  stateValidationCode = "error_without_message"
@@ -138,6 +141,16 @@ func validateSourceState(path string, id source.ID, st sourceState) error {
 	if !st.MarkedOutdatedAt.IsZero() && !st.LastSuccessAt.IsZero() &&
 		!st.LastSuccessAt.Before(st.MarkedOutdatedAt) {
 		errs = errors.Join(errs, newStateError(path, id, stateErrSuccessAtNotBeforeOutdated))
+	}
+	// Both fields stay empty in states saved before content tracking was added.
+	if st.ContentSHA256 != "" && st.LastChangedAt.IsZero() {
+		errs = errors.Join(errs, newStateError(path, id, stateErrContentHashWithoutChangedAt))
+	}
+	if st.LastChangedAt.After(st.LastCheckedAt) {
+		errs = errors.Join(errs, newStateError(path, id, stateErrChangedAtAfterCheckedAt))
+	}
+	if !st.StaleReportedAt.IsZero() && st.LastChangedAt.IsZero() {
+		errs = errors.Join(errs, newStateError(path, id, stateErrStaleWithoutChangedAt))
 	}
 	for _, consecutiveErr := range st.ConsecutiveErrors {
 		errs = errors.Join(errs, validateConsecutiveError(path, id, consecutiveErr))

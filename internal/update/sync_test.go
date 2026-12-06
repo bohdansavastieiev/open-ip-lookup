@@ -544,6 +544,114 @@ func TestUpdateSources_DanInvalidBodyKeepsArtifactAndSchedulesRetry(t *testing.T
 	assert.Equal(t, errorKindContent, s.Sources[source.DanTorFull].ConsecutiveErrors[0].Kind)
 }
 
+func TestUpdateSources_InvalidTorProjectBodyKeepsArtifactAndValidator(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+		_, _ = w.Write([]byte("<html>maintenance</html>"))
+	}))
+	defer server.Close()
+
+	dataDir := t.TempDir()
+	u := newTestUpdater(dataDir, source.TorProjectExitIPv4, server.URL)
+	def := source.DefinitionFor(source.TorProjectExitIPv4)
+	path := filepath.Join(dataDir, def.LocalBaseName)
+	require.NoError(t, os.WriteFile(path, []byte("192.0.2.1\n"), 0o600))
+	recent := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	s := state{
+		SyncSchedule: futureSyncSchedule(),
+		Sources: map[source.ID]sourceState{source.TorProjectExitIPv4: {
+			HasLocalArtifact: true,
+			LastModified:     recent,
+			LastCheckedAt:    recent,
+			LastSuccessAt:    recent,
+			LastDownloadedAt: recent,
+		}},
+	}
+
+	event, err := u.updateSources(
+		context.Background(),
+		SyncScopePartial,
+		[]source.ID{source.TorProjectExitIPv4},
+		&s,
+		nil,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, []source.ID{source.TorProjectExitIPv4}, event.Failed)
+	assert.Equal(t, []source.ID{source.TorProjectExitIPv4}, event.Available)
+	assert.Equal(t, recent, s.Sources[source.TorProjectExitIPv4].LastModified)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "192.0.2.1\n", string(data))
+}
+
+func TestUpdateSources_ReportsStaleSourceOnce(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer server.Close()
+
+	dataDir := t.TempDir()
+	ids := []source.ID{source.TorProjectExitIPv4}
+	u := newTestUpdater(dataDir, source.TorProjectExitIPv4, server.URL)
+	def := source.DefinitionFor(source.TorProjectExitIPv4)
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, def.LocalBaseName), []byte("192.0.2.1\n"), 0o600))
+	recent := time.Now().UTC().Add(-time.Hour)
+	s := state{
+		SyncSchedule: futureSyncSchedule(),
+		Sources: map[source.ID]sourceState{source.TorProjectExitIPv4: {
+			HasLocalArtifact: true,
+			LastModified:     recent,
+			LastChangedAt:    time.Now().UTC().Add(-31 * 24 * time.Hour),
+			LastCheckedAt:    recent,
+			LastSuccessAt:    recent,
+			LastDownloadedAt: recent,
+		}},
+	}
+
+	first, err := u.updateSources(context.Background(), SyncScopePartial, ids, &s, nil)
+	require.NoError(t, err)
+	second, err := u.updateSources(context.Background(), SyncScopePartial, ids, &s, nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, ids, first.Stale)
+	assert.Equal(t, ids, first.Available)
+	assert.Empty(t, second.Stale)
+	assert.False(t, s.Sources[source.TorProjectExitIPv4].StaleReportedAt.IsZero())
+}
+
+func TestUpdateSources_StartsStaleClockForUntrackedSource(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer server.Close()
+
+	dataDir := t.TempDir()
+	ids := []source.ID{source.TorProjectExitIPv4}
+	u := newTestUpdater(dataDir, source.TorProjectExitIPv4, server.URL)
+	def := source.DefinitionFor(source.TorProjectExitIPv4)
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, def.LocalBaseName), []byte("192.0.2.1\n"), 0o600))
+	old := time.Now().UTC().Add(-60 * 24 * time.Hour)
+	s := state{
+		SyncSchedule: futureSyncSchedule(),
+		Sources: map[source.ID]sourceState{source.TorProjectExitIPv4: {
+			HasLocalArtifact: true,
+			LastModified:     old,
+			LastCheckedAt:    old,
+			LastSuccessAt:    old,
+			LastDownloadedAt: old,
+		}},
+	}
+
+	event, err := u.updateSources(context.Background(), SyncScopePartial, ids, &s, nil)
+
+	require.NoError(t, err)
+	assert.Empty(t, event.Stale)
+	st := s.Sources[source.TorProjectExitIPv4]
+	assert.Equal(t, st.LastCheckedAt, st.LastChangedAt)
+	assert.True(t, st.StaleReportedAt.IsZero())
+}
+
 func TestUpdateSources_FirstFailureKeepsStaleArtifactAvailable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)

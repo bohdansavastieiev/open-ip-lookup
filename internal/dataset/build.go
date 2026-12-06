@@ -132,17 +132,21 @@ func (b *builder) buildPrefixTable() {
 }
 
 func (b *builder) buildVPN() {
-	if entry, ok := b.snap[source.X4bnetListsVPNVPNIPv4]; ok {
-		for _, prefix := range entry.([]netip.Prefix) {
-			b.insertPrefix(prefix, prefixEntry{flags: IPFlagVPN})
+	for _, id := range []source.ID{source.X4bnetListsVPNVPNIPv4, source.X4bnetListsVPNVPNIPv6} {
+		if entry, ok := b.snap[id]; ok {
+			for _, prefix := range entry.([]netip.Prefix) {
+				b.insertPrefix(prefix, prefixEntry{flags: IPFlagVPN})
+			}
 		}
 	}
 }
 
 func (b *builder) buildDatacenterFlags() {
-	if entry, ok := b.snap[source.X4bnetListsVPNDatacenterIPv4]; ok {
-		for _, prefix := range entry.([]netip.Prefix) {
-			b.insertPrefix(prefix, prefixEntry{flags: IPFlagDatacenter})
+	for _, id := range []source.ID{source.X4bnetListsVPNDatacenterIPv4, source.X4bnetListsVPNDatacenterIPv6} {
+		if entry, ok := b.snap[id]; ok {
+			for _, prefix := range entry.([]netip.Prefix) {
+				b.insertPrefix(prefix, prefixEntry{flags: IPFlagDatacenter})
+			}
 		}
 	}
 }
@@ -210,6 +214,7 @@ func (b *builder) buildASNPrefixes() {
 func (b *builder) buildIPMap() {
 	b.buildTorRelays()
 	b.buildTorExits()
+	b.buildTorProject()
 	b.buildVPNIPs()
 	b.buildBotIPs()
 }
@@ -225,14 +230,39 @@ func (b *builder) buildTorRelays() {
 func (b *builder) buildTorExits() {
 	if entry, ok := b.snap[source.DanTorExit]; ok {
 		for _, addr := range entry.([]netip.Addr) {
-			if entryIndex, ok := b.ds.ips[addr]; ok {
-				flags := b.ds.ipEntries[entryIndex].flags
-				b.ds.ipEntries[entryIndex].flags = (flags & ^IPFlagTorRelay) | IPFlagTorExit
-			} else {
-				b.insertIP(addr, ipEntry{flags: IPFlagTorExit})
-			}
+			b.insertTorExit(addr)
 		}
 	}
+}
+
+func (b *builder) buildTorProject() {
+	if entry, ok := b.snap[source.TorProjectOnionooDetails]; ok {
+		for addr, flag := range entry.(map[netip.Addr]IPFlag) {
+			if flag == IPFlagTorExit {
+				b.insertTorExit(addr)
+				continue
+			}
+			if entryIndex, ok := b.ds.ips[addr]; ok && b.ds.ipEntries[entryIndex].flags&IPFlagTorExit != 0 {
+				continue
+			}
+			b.insertIP(addr, ipEntry{flags: flag})
+		}
+	}
+
+	if entry, ok := b.snap[source.TorProjectExitIPv4]; ok {
+		for _, addr := range entry.([]netip.Addr) {
+			b.insertTorExit(addr)
+		}
+	}
+}
+
+func (b *builder) insertTorExit(addr netip.Addr) {
+	if entryIndex, ok := b.ds.ips[addr]; ok {
+		flags := b.ds.ipEntries[entryIndex].flags
+		b.ds.ipEntries[entryIndex].flags = (flags &^ IPFlagTorRelay) | IPFlagTorExit
+		return
+	}
+	b.insertIP(addr, ipEntry{flags: IPFlagTorExit})
 }
 
 func (b *builder) buildVPNIPs() {

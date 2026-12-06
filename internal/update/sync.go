@@ -17,6 +17,7 @@ type SyncEvent struct {
 	Refreshed    []source.ID
 	Failed       []source.ID
 	Outdated     []source.ID
+	Stale        []source.ID
 	RetryPending bool
 }
 
@@ -48,6 +49,7 @@ func (u *Updater) updateSources(
 	var refreshed []source.ID
 	var failed []source.ID
 	var outdated []source.ID
+	var stale []source.ID
 	sourceDataDir := u.sourceDataDir
 	tx := newStorageTxn(sourceDataDir)
 
@@ -70,6 +72,14 @@ func (u *Updater) updateSources(
 
 		s.Sources[id] = result.update.state
 		if result.update.success {
+			if markStaleIfUnchanged(id, definition, s.Sources) {
+				stale = append(stale, id)
+				u.logger.Warn(
+					"source stopped updating",
+					slog.String("source", string(id)),
+					slog.Time("last_changed_at", s.Sources[id].LastChangedAt),
+				)
+			}
 			continue
 		}
 
@@ -118,6 +128,7 @@ func (u *Updater) updateSources(
 		slog.Int("refreshed", len(refreshed)),
 		slog.Int("failed", len(failed)),
 		slog.Int("outdated", len(outdated)),
+		slog.Int("stale", len(stale)),
 		slog.Bool("retry_pending", retryPending),
 	)
 
@@ -127,6 +138,7 @@ func (u *Updater) updateSources(
 		Refreshed:    refreshed,
 		Failed:       failed,
 		Outdated:     outdated,
+		Stale:        stale,
 		RetryPending: retryPending,
 	}, nil
 }
@@ -198,6 +210,24 @@ func (u *Updater) markOutdatedIfExpired(
 	st.RetryableFailure = false
 	sources[id] = st
 	return true, nil
+}
+
+// markStaleIfUnchanged reports a successfully checked source once its content has not changed for
+// longer than its stale interval. The source stays available, since its data is still the latest.
+func markStaleIfUnchanged(
+	id source.ID,
+	definition source.Definition,
+	sources map[source.ID]sourceState,
+) bool {
+	st := sources[id]
+	interval, ok := definition.StaleInterval()
+	if !ok || !st.StaleReportedAt.IsZero() || !st.LastCheckedAt.After(st.LastChangedAt.Add(interval)) {
+		return false
+	}
+
+	st.StaleReportedAt = st.LastCheckedAt
+	sources[id] = st
+	return true
 }
 
 func sourceFailureExpired(st sourceState, interval time.Duration) bool {

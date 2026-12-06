@@ -1,6 +1,6 @@
 module github.com/bohdansavastieiev/open-ip-lookup
 
-go 1.26.2
+go 1.27.4
 
 require (
 	github.com/gaissmai/bart v0.26.1

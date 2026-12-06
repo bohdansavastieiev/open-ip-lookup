@@ -116,6 +116,13 @@ func TestAll_RegistryEntriesAreUniqueAndComplete(t *testing.T) {
 			assert.Zero(t, interval)
 		}
 
+		staleInterval, ok := def.StaleInterval()
+		if ok {
+			assert.Positive(t, staleInterval)
+		} else {
+			assert.Zero(t, staleInterval)
+		}
+
 		_, duplicateID := seenIDs[def.ID]
 		assert.False(t, duplicateID)
 		seenIDs[def.ID] = struct{}{}
