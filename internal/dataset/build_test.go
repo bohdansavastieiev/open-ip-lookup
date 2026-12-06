@@ -504,6 +504,75 @@ func TestBuildPrefixTable_RezmossEmptyInfosSkipped(t *testing.T) {
 	assert.False(t, ok)
 }
 
+func TestBuildPrefixTable_RezmossTorOnlySkipped(t *testing.T) {
+	b := newTestBuilder()
+	pfx := netip.MustParsePrefix("93.127.143.163/32")
+	b.snap = snapshot{
+		source.RezmossCloudProviders: map[netip.Prefix][]rezmossInfo{
+			pfx: {{provider: "tor", service: "tor-exit"}},
+		},
+	}
+	b.buildPrefixTable()
+
+	_, ok := b.ds.prefixes.Get(pfx)
+	assert.False(t, ok)
+}
+
+func TestPickRezmossInfo(t *testing.T) {
+	tests := []struct {
+		name   string
+		infos  []rezmossInfo
+		expect rezmossInfo
+	}{
+		{
+			name: "tor skipped for cloud provider",
+			infos: []rezmossInfo{
+				{provider: "tor", service: "tor-exit"},
+				{provider: "ovhcloud", region: "fr"},
+			},
+			expect: rezmossInfo{provider: "ovhcloud", region: "fr"},
+		},
+		{
+			name: "crawler wins over hosting cloud",
+			infos: []rezmossInfo{
+				{provider: "azure", service: "AzureCloud", region: "eastus"},
+				{provider: "github", service: "actions"},
+				{provider: "bingbot", service: "bingbot"},
+			},
+			expect: rezmossInfo{provider: "bingbot", service: "bingbot"},
+		},
+		{
+			name: "aws specific services joined",
+			infos: []rezmossInfo{
+				{provider: "aws", service: "AMAZON", region: "us-east-1"},
+				{provider: "aws", service: "EC2", region: "us-east-1"},
+				{provider: "aws", service: "S3", region: "us-east-1"},
+			},
+			expect: rezmossInfo{provider: "aws", service: "EC2, S3", region: "us-east-1"},
+		},
+		{
+			name:   "aws amazon only kept",
+			infos:  []rezmossInfo{{provider: "aws", service: "AMAZON", region: "us-east-1"}},
+			expect: rezmossInfo{provider: "aws", service: "AMAZON", region: "us-east-1"},
+		},
+		{
+			name: "record with region wins",
+			infos: []rezmossInfo{
+				{provider: "azure", service: "Sql"},
+				{provider: "azure", service: "Sql.EastAsia", region: "eastasia"},
+			},
+			expect: rezmossInfo{provider: "azure", service: "Sql.EastAsia", region: "eastasia"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			info, ok := pickRezmossInfo(tt.infos)
+			require.True(t, ok)
+			assert.Equal(t, tt.expect, info)
+		})
+	}
+}
+
 func TestBuild_AddCloudProviderDedup(t *testing.T) {
 	b := newTestBuilder()
 	snap := snapshot{

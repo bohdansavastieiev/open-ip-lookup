@@ -3,6 +3,7 @@ package dataset
 import (
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/source"
@@ -154,14 +155,14 @@ func (b *builder) buildDatacenterFlags() {
 func (b *builder) buildCloudProviders() {
 	if entry, ok := b.snap[source.RezmossCloudProviders]; ok {
 		for prefix, infos := range entry.(map[netip.Prefix][]rezmossInfo) {
-			if len(infos) == 0 {
+			info, ok := pickRezmossInfo(infos)
+			if !ok {
 				continue
 			}
-			first := infos[0]
 			cloudProviderIndex := b.addCloudProvider(cloudProviderInfo{
-				provider: first.provider,
-				service:  first.service,
-				region:   first.region,
+				provider: info.provider,
+				service:  info.service,
+				region:   info.region,
 			})
 			b.insertPrefix(prefix, prefixEntry{
 				flags:              IPFlagDatacenter,
@@ -182,6 +183,57 @@ func (b *builder) buildCloudProviders() {
 			})
 		}
 	}
+}
+
+var rezmossBotProviders = map[string]bool{
+	"amazonbot":     true,
+	"applebot":      true,
+	"bingbot":       true,
+	"claudebot":     true,
+	"commoncrawl":   true,
+	"duckduckbot":   true,
+	"googlebot":     true,
+	"gptbot":        true,
+	"perplexitybot": true,
+}
+
+// pickRezmossInfo chooses one record for a prefix listed by several rezmoss records.
+// Tor is skipped because the torproject sources cover it directly. A crawler wins over the cloud
+// hosting it, and within the provider a record with a region wins. AWS lists a prefix once per
+// service, so its specific services are joined instead of the generic AMAZON.
+func pickRezmossInfo(infos []rezmossInfo) (rezmossInfo, bool) {
+	provider := ""
+	for _, info := range infos {
+		if info.provider == "tor" {
+			continue
+		}
+		if provider == "" || (rezmossBotProviders[info.provider] && !rezmossBotProviders[provider]) {
+			provider = info.provider
+		}
+	}
+	if provider == "" {
+		return rezmossInfo{}, false
+	}
+
+	var best rezmossInfo
+	var services []string
+	for _, info := range infos {
+		if info.provider != provider {
+			continue
+		}
+		better := best.region == "" && (info.region != "" || (best.service == "" && info.service != ""))
+		if best.provider == "" || better {
+			best = info
+		}
+		if provider == "aws" && info.service != "" && info.service != "AMAZON" &&
+			!slices.Contains(services, info.service) {
+			services = append(services, info.service)
+		}
+	}
+	if len(services) > 0 {
+		best.service = strings.Join(services, ", ")
+	}
+	return best, true
 }
 
 func (b *builder) buildBotPrefixes() {
