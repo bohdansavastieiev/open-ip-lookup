@@ -35,6 +35,7 @@ func build(snap snapshot, logger *slog.Logger) (*Dataset, error) {
 			ips:           make(map[netip.Addr]uint32),
 			ipEntries:     make([]ipEntry, 0, 256),
 			asns:          make(map[ASN]asnEntry),
+			now:           time.Now,
 		},
 		snap:        snap,
 		cloudSeen:   make(map[cloudProviderInfo]uint32),
@@ -49,6 +50,7 @@ func build(snap snapshot, logger *slog.Logger) (*Dataset, error) {
 	b.buildIPMap()
 	b.buildHighRiskSubnets()
 	b.setSpamhausAttribution()
+	b.ds.publicProxyLastSeen, _ = b.snap[source.MonosansProxyList].(map[netip.Addr]time.Time)
 
 	logger.Info("built dataset",
 		slog.Int("asns", len(b.ds.asns)),

@@ -1811,9 +1811,14 @@ function providerSignalPairs(row) {
 		detailPair("Cloud service", entry.cloud?.service),
 		detailPair("Cloud region", entry.cloud?.region),
 		detailPair("VPN provider", entry.vpnProvider),
+		detailPair("Public proxy", publicProxyDetail(entry.publicProxyLastSeen)),
 		detailPair("Scanner", entry.scanner),
 		detailPair("High risk", multilineDetail(entry.highRisk)),
 	];
+}
+
+function publicProxyDetail(lastSeen) {
+	return lastSeen ? `Last seen ${lastSeen}` : "";
 }
 
 function multilineDetail(lines = []) {

@@ -32,12 +32,15 @@ var validatedOptionalSources = []source.ID{
 // validateHTTPArtifact runs before a download replaces the current file. Required sources are loaded
 // in full, so a broken file never reaches the disk and the dataset can always start. Tor Project,
 // scanner, IPLocate and Spamhaus sources are small or streamed, so they are loaded in full too and a
-// broken update keeps the previous file. The others are cheap to skip at load time, and parsing their large
-// files twice would cost memory.
+// broken update keeps the previous file. The monosans proxies.json is checked in its raw form before
+// it is merged into the rolling local file. The others are cheap to skip at load time, and parsing
+// their large files twice would cost memory.
 func validateHTTPArtifact(definition source.Definition, path string) error {
 	switch {
 	case definition.ID == source.DanTorExit || definition.ID == source.DanTorFull:
 		return validateDanIPList(path)
+	case definition.ID == source.MonosansProxyList:
+		return dataset.ValidateMonosansRawJSON(path)
 	case dataset.RequiresSource(definition.ID) || slices.Contains(validatedOptionalSources, definition.ID):
 		return dataset.ValidateSource(definition.ID, path)
 	default:

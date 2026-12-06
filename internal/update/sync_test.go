@@ -11,6 +11,7 @@ import (
 	neturl "net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -629,6 +630,198 @@ func TestUpdateSources_InvalidSpamhausBodyKeepsArtifactAndLastModified(t *testin
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, previous, string(data))
+}
+
+const monosansTestBody = `[
+	{"protocol": "http", "username": null, "password": null, "host": "192.0.2.1", "port": 3128,
+		"exit_ip": "192.0.2.1"},
+	{"protocol": "socks5", "username": "user", "password": "secret", "host": "198.51.100.9", "port": 1080,
+		"exit_ip": "203.0.113.7"}
+]`
+
+func TestUpdateSources_MonosansFirstSyncWritesRollingFile(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", "etag-1")
+		_, _ = w.Write([]byte(monosansTestBody))
+	}))
+	defer server.Close()
+
+	dataDir := t.TempDir()
+	u := newTestUpdater(dataDir, source.MonosansProxyList, server.URL)
+	s := state{SyncSchedule: futureSyncSchedule(), Sources: map[source.ID]sourceState{}}
+
+	event, err := u.updateSources(
+		context.Background(),
+		SyncScopePartial,
+		[]source.ID{source.MonosansProxyList},
+		&s,
+		nil,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, []source.ID{source.MonosansProxyList}, event.Refreshed)
+	today := s.Sources[source.MonosansProxyList].LastDownloadedAt.Format(time.DateOnly)
+	def := source.DefinitionFor(source.MonosansProxyList)
+	data, err := os.ReadFile(filepath.Join(dataDir, def.LocalBaseName))
+	require.NoError(t, err)
+	assert.Equal(t, "192.0.2.1\t"+today+"\n203.0.113.7\t"+today+"\n", string(data))
+	assert.Equal(t, "etag-1", s.Sources[source.MonosansProxyList].ETag)
+	entries, err := os.ReadDir(updateDirPath(dataDir))
+	require.NoError(t, err)
+	for _, entry := range entries {
+		assert.NotContains(t, entry.Name(), "monosans")
+	}
+}
+
+func TestUpdateSources_MonosansMergesRefreshesKeepsAndPrunes(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", "etag-2")
+		_, _ = w.Write([]byte(monosansTestBody))
+	}))
+	defer server.Close()
+
+	dataDir := t.TempDir()
+	u := newTestUpdater(dataDir, source.MonosansProxyList, server.URL)
+	def := source.DefinitionFor(source.MonosansProxyList)
+	path := filepath.Join(dataDir, def.LocalBaseName)
+	day := func(ageDays int) string {
+		return time.Now().UTC().AddDate(0, 0, -ageDays).Format(time.DateOnly)
+	}
+	previous := "192.0.2.1\t" + day(20) + "\n192.0.2.50\t" + day(10) + "\n192.0.2.60\t" + day(40) + "\n"
+	require.NoError(t, os.WriteFile(path, []byte(previous), 0o600))
+	recent := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	s := state{
+		SyncSchedule: futureSyncSchedule(),
+		Sources: map[source.ID]sourceState{source.MonosansProxyList: {
+			HasLocalArtifact: true,
+			ETag:             "etag-1",
+			LastCheckedAt:    recent,
+			LastSuccessAt:    recent,
+			LastDownloadedAt: recent,
+		}},
+	}
+
+	event, err := u.updateSources(
+		context.Background(),
+		SyncScopePartial,
+		[]source.ID{source.MonosansProxyList},
+		&s,
+		nil,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, []source.ID{source.MonosansProxyList}, event.Refreshed)
+	today := s.Sources[source.MonosansProxyList].LastDownloadedAt.Format(time.DateOnly)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "192.0.2.1\t"+today+"\n192.0.2.50\t"+day(10)+"\n203.0.113.7\t"+today+"\n", string(data))
+}
+
+func TestUpdateSources_InvalidMonosansBodyKeepsRollingFile(t *testing.T) {
+	bodies := []string{
+		"<html>maintenance</html>",
+		"[]",
+		`[{"exit_ip": "not-an-ip"}]`,
+		`[{"exit_ip": "fe80::1%x\t2099-01-01\n203.0.113.7"}]`,
+	}
+	for _, body := range bodies {
+		t.Run(body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("ETag", "etag-2")
+				_, _ = w.Write([]byte(body))
+			}))
+			defer server.Close()
+
+			dataDir := t.TempDir()
+			u := newTestUpdater(dataDir, source.MonosansProxyList, server.URL)
+			def := source.DefinitionFor(source.MonosansProxyList)
+			path := filepath.Join(dataDir, def.LocalBaseName)
+			previous := "192.0.2.1\t2026-12-01\n"
+			require.NoError(t, os.WriteFile(path, []byte(previous), 0o600))
+			recent := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+			s := state{
+				SyncSchedule: futureSyncSchedule(),
+				Sources: map[source.ID]sourceState{source.MonosansProxyList: {
+					HasLocalArtifact: true,
+					ETag:             "etag-1",
+					LastCheckedAt:    recent,
+					LastSuccessAt:    recent,
+					LastDownloadedAt: recent,
+				}},
+			}
+
+			event, err := u.updateSources(
+				context.Background(),
+				SyncScopePartial,
+				[]source.ID{source.MonosansProxyList},
+				&s,
+				nil,
+			)
+
+			require.NoError(t, err)
+			assert.Equal(t, []source.ID{source.MonosansProxyList}, event.Failed)
+			st := s.Sources[source.MonosansProxyList]
+			assert.Equal(t, "etag-1", st.ETag)
+			assert.Equal(t, errorKindContent, st.ConsecutiveErrors[0].Kind)
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, previous, string(data))
+		})
+	}
+}
+
+func TestUpdateSources_CorruptMonosansHistoryRebuildsAndKeepsOtherSources(t *testing.T) {
+	corruptFiles := []struct {
+		name    string
+		content string
+	}{
+		{name: "truncated line", content: "192.0.2.1\n"},
+		{name: "blank line", content: "192.0.2.1\t2026-12-01\n\n198.51.100.4\t2026-12-01\n"},
+		{name: "oversized line", content: strings.Repeat("a", 70*1024) + "\n"},
+	}
+
+	for _, tc := range corruptFiles {
+		t.Run(tc.name, func(t *testing.T) {
+			monosansSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("ETag", "etag-2")
+				_, _ = w.Write([]byte(`[{"exit_ip": "203.0.113.7"}]`))
+			}))
+			defer monosansSrv.Close()
+
+			danSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("ETag", "dan-1")
+				_, _ = w.Write([]byte("198.51.100.1\n"))
+			}))
+			defer danSrv.Close()
+
+			dataDir := t.TempDir()
+			ids := []source.ID{source.MonosansProxyList, source.DanTorFull}
+			u := newTestUpdaterWithURLs(dataDir, ids, map[source.ID]string{
+				source.MonosansProxyList: monosansSrv.URL,
+				source.DanTorFull:        danSrv.URL,
+			})
+			monosansDef := source.DefinitionFor(source.MonosansProxyList)
+			monosansPath := filepath.Join(dataDir, monosansDef.LocalBaseName)
+			require.NoError(t, os.WriteFile(monosansPath, []byte(tc.content), 0o600))
+
+			s := state{
+				SyncSchedule: futureSyncSchedule(),
+				Sources: map[source.ID]sourceState{
+					source.MonosansProxyList: {HasLocalArtifact: true, ETag: "etag-1"},
+				},
+			}
+
+			event, err := u.updateSources(context.Background(), SyncScopeFull, ids, &s, nil)
+
+			require.NoError(t, err)
+			assert.Equal(t, ids, event.Refreshed)
+			assert.Empty(t, event.Failed)
+			today := s.Sources[source.MonosansProxyList].LastDownloadedAt.Format(time.DateOnly)
+			data, err := os.ReadFile(monosansPath)
+			require.NoError(t, err)
+			assert.Equal(t, "203.0.113.7\t"+today+"\n", string(data))
+		})
+	}
 }
 
 func TestUpdateSources_MinFetchIntervalSkipsShortAndEarlyRetries(t *testing.T) {

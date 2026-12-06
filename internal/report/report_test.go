@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/dataset"
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/ipinput"
@@ -112,6 +113,25 @@ func TestBuildIPInfo_ScannerJSON(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildIPInfo_PublicProxyLastSeenJSON(t *testing.T) {
+	ip := netip.MustParseAddr("1.2.3.4")
+	seen := buildIPInfo(ip, dataset.IPResult{
+		Kind:                dataset.IPKindRoutable,
+		PublicProxyLastSeen: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+	})
+	unseen := buildIPInfo(ip, dataset.IPResult{Kind: dataset.IPKindRoutable})
+
+	seenData, err := json.Marshal(seen)
+	require.NoError(t, err)
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(seenData, &got))
+	assert.Equal(t, "2026-12-01", got["publicProxyLastSeen"])
+
+	unseenData, err := json.Marshal(unseen)
+	require.NoError(t, err)
+	assert.NotContains(t, string(unseenData), "publicProxyLastSeen")
 }
 
 func TestBuildIPInfo_HighRisk(t *testing.T) {

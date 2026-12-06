@@ -64,6 +64,8 @@ func scanTextSource(
 	return scanTextBody(br, path, handler)
 }
 
+var errEmptyLine = errors.New("unexpected empty line")
+
 func scanTextBody(
 	r io.Reader,
 	path string,
@@ -75,7 +77,7 @@ func scanTextBody(
 		lineNumber++
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
-			return 0, fmt.Errorf("handle text source %q at line %d: unexpected empty line", path, lineNumber)
+			return 0, fmt.Errorf("handle text source %q at line %d: %w", path, lineNumber, errEmptyLine)
 		}
 
 		accepted, err := handler(line)

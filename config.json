@@ -42,7 +42,8 @@
             "iplocate_ip-to-asn",
             "spamhaus_drop_v4",
             "spamhaus_drop_v6",
-            "spamhaus_asndrop"
+            "spamhaus_asndrop",
+            "monosans_proxy-list"
         ]
     }
 }

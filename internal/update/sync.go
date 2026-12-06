@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/dataset"
@@ -64,7 +65,23 @@ func (u *Updater) updateSources(
 		id := result.id
 		definition := result.definition
 		if result.update.changed {
-			if err := tx.promoteArtifact(definition, result.update.tempPath); err != nil {
+			artifactPath := result.update.tempPath
+			if id == source.MonosansProxyList {
+				var historyReset bool
+				artifactPath, historyReset, err = mergeMonosansProxies(
+					sourceDataDir, definition, result.update,
+				)
+				if err != nil {
+					return SyncEvent{}, errors.Join(err, tx.rollback())
+				}
+				if historyReset {
+					u.logger.Warn(
+						"corrupt monosans rolling history rebuilt from fresh download",
+						slog.String("source", string(id)),
+					)
+				}
+			}
+			if err := tx.promoteArtifact(definition, artifactPath); err != nil {
 				return SyncEvent{}, errors.Join(err, tx.rollback())
 			}
 			refreshed = append(refreshed, id)
@@ -142,6 +159,27 @@ func (u *Updater) updateSources(
 		Stale:        stale,
 		RetryPending: retryPending,
 	}, nil
+}
+
+// mergeMonosansProxies folds the downloaded proxies.json into the rolling local file and returns the
+// merged file to promote in its place. The download stays in place for cleanupRefreshTemps, and its
+// hash and ETag stay the source state, so an unchanged upstream list does not refresh last-seen days.
+func mergeMonosansProxies(
+	dataDir string,
+	definition source.Definition,
+	update sourceUpdateResult,
+) (string, bool, error) {
+	mergedPath := update.tempPath + ".merged"
+	existingPath := sourceLocalPath(dataDir, definition.LocalBaseName)
+	downloadedAt := update.state.LastDownloadedAt
+	historyReset, err := dataset.MergeMonosansProxies(
+		update.tempPath, existingPath, mergedPath, downloadedAt,
+	)
+	if err != nil {
+		_ = os.Remove(mergedPath)
+		return "", false, fmt.Errorf("merge source %q: %w", definition.ID, err)
+	}
+	return mergedPath, historyReset, nil
 }
 
 func validateSourceUpdateSupported(definition source.Definition) error {

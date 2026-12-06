@@ -42,6 +42,8 @@ type IPInfo struct {
 	VPNProvider string      `json:"vpnProvider,omitempty"`
 	Scanner     string      `json:"scanner,omitempty"`
 	HighRisk    []string    `json:"highRisk,omitempty"`
+
+	PublicProxyLastSeen string `json:"publicProxyLastSeen,omitempty"`
 }
 
 type SpecialUse struct {
@@ -170,6 +172,9 @@ func buildIPInfo(ip netip.Addr, r dataset.IPResult) IPInfo {
 	e.VPNProvider = r.VPNProvider
 	e.Scanner = r.Scanner
 	e.HighRisk = highRiskReasons(r)
+	if !r.PublicProxyLastSeen.IsZero() {
+		e.PublicProxyLastSeen = r.PublicProxyLastSeen.UTC().Format("2006-01-02")
+	}
 
 	return e
 }

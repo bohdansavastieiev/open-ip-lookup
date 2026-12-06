@@ -2,6 +2,7 @@ package dataset
 
 import (
 	"net/netip"
+	"time"
 
 	"github.com/oschwald/geoip2-golang/v2"
 )
@@ -18,6 +19,9 @@ type IPResult struct {
 	VPNProvider string
 	Scanner     string
 	HighRisk    *HighRiskInfo
+
+	// PublicProxyLastSeen is the UTC day the IP was last listed as a public proxy exit address.
+	PublicProxyLastSeen time.Time
 }
 
 // HighRiskInfo tells why an IP is high risk: Subnet is the matched Spamhaus DROP prefix, if any, and
@@ -116,6 +120,18 @@ func (d *Dataset) Lookup(ip netip.Addr) IPResult {
 		}
 	}
 
+	if lastSeen, ok := d.publicProxyLastSeen[ip]; ok {
+		ageDays := utcDayDiff(utcDay(d.now()), lastSeen)
+		switch {
+		case ageDays >= 0 && ageDays <= publicProxyHighConfMaxDays:
+			allFlags |= IPFlagProxyHighConf
+			result.PublicProxyLastSeen = lastSeen
+		case ageDays > publicProxyHighConfMaxDays && ageDays <= publicProxyRetentionDays:
+			allFlags |= IPFlagProxyLowConf
+			result.PublicProxyLastSeen = lastSeen
+		}
+	}
+
 	if d.asnReader != nil && shouldLookupMaxMindASN(result.ASN, allFlags, possibleDatacenter) {
 		asnRecord, err := d.asnReader.ASN(ip)
 		if err == nil && asnRecord.AutonomousSystemNumber != 0 {
@@ -138,6 +154,7 @@ func (d *Dataset) Lookup(ip netip.Addr) IPResult {
 	}
 	if allFlags&(IPFlagVPN|IPFlagTorExit) != 0 {
 		allFlags &^= IPFlagProxyHighConf | IPFlagProxyLowConf
+		result.PublicProxyLastSeen = time.Time{}
 	}
 	if possibleDatacenter && allFlags&IPFlagDatacenter == 0 {
 		allFlags |= IPFlagPossibleDatacenter

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/netip"
+	"time"
 
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/source"
 	"github.com/gaissmai/bart"
@@ -28,6 +29,10 @@ type Dataset struct {
 	// highRiskSubnets maps each Spamhaus DROP prefix to itself, so a lookup returns the matched prefix.
 	highRiskSubnets bart.Table[netip.Prefix]
 	spamhaus        *SpamhausAttribution
+
+	// publicProxyLastSeen maps a monosans proxy exit address to the UTC day it was last listed.
+	publicProxyLastSeen map[netip.Addr]time.Time
+	now                 func() time.Time
 
 	cloudProviders []cloudProviderInfo
 	vpnProviders   []string

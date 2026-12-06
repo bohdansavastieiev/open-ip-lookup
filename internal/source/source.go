@@ -56,6 +56,7 @@ const (
 	SpamhausDROPV4                  ID = "spamhaus_drop_v4"
 	SpamhausDROPV6                  ID = "spamhaus_drop_v6"
 	SpamhausASNDROP                 ID = "spamhaus_asndrop"
+	MonosansProxyList               ID = "monosans_proxy-list"
 )
 
 const (
@@ -414,6 +415,16 @@ var allDefinitions = []Definition{
 		outdatedInterval: sevenDays,
 		staleInterval:    thirtyDays,
 		minFetchInterval: oneHour,
+	},
+	{
+		ID:               MonosansProxyList,
+		LocalBaseName:    "monosans_proxy-list.tsv",
+		URL:              "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies.json",
+		FreshnessKind:    FreshnessKindETag,
+		ArtifactKind:     ArtifactKindDirectFile,
+		AuthKind:         AuthKindNone,
+		outdatedInterval: thirtyDays,
+		staleInterval:    sevenDays,
 	},
 }
 

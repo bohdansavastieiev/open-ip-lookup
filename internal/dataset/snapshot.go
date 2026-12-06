@@ -95,6 +95,7 @@ func sourceLoaders(logger *slog.Logger) map[source.ID]loadFunc {
 		source.SpamhausDROPV4:                  loadSourceEntry(loadSpamhausDROPv4),
 		source.SpamhausDROPV6:                  loadSourceEntry(loadSpamhausDROPv6),
 		source.SpamhausASNDROP:                 loadSourceEntry(loadSpamhausASNDROP),
+		source.MonosansProxyList:               loadSourceEntry(loadMonosansRollingFile),
 	}
 }
 
