@@ -123,8 +123,10 @@
 
 /* ---------- Base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
+/* The page does not stretch past its ends, so the sticky top bar never pulls away from the top. */
 html {
   -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scrollbar-color: var(--line-strong) transparent;
+  overscroll-behavior-y: none;
 }
 body {
   margin: 0;
@@ -1028,7 +1030,9 @@ body[data-phase="results"] { height: auto; overflow: visible; }
 html { scroll-padding-top: calc(var(--bar-h) + var(--chrome-h, 0px) + 34px); }
 .results { flex: none; min-height: auto; }
 .results thead { --head-top: calc(var(--bar-h) + var(--chrome-h, 0px)); }
-/* --hold keeps the page where it is while a shorter row set renders (see holdTableHeight). */
-.table-scroll { flex: none; min-height: var(--hold, 0px); max-height: none; overflow: visible; }
+/* --hold keeps the page where it is while a shorter row set renders (see holdTable). */
+.table-scroll {
+  flex: none; min-height: 0; max-height: none; overflow: visible; padding-bottom: calc(16px + var(--hold, 0px));
+}
 .table-wrap { flex: none; min-height: auto; max-height: none; overflow: clip; }
 .filter-line[hidden] { display: none; }

@@ -216,6 +216,8 @@ const visited = new Map();
 // Share link paths, or the requests creating them, by the looked-up IPs, so the same IPs are shared once,
 // also after Back and Forward.
 const shareLinks = new Map();
+// Pixels of space under the table that hold the page while a shorter row set renders (see holdTable).
+let tableHold = 0;
 
 // Popover menus, keyed by name. Facet menus are added per lookup.
 const menus = new Map([
@@ -319,7 +321,11 @@ document.addEventListener("focusout", (event) => {
 	}
 });
 window.addEventListener("scroll", () => showTip(null), { capture: true, passive: true });
-window.addEventListener("scroll", holdTableHeight, { passive: true });
+window.addEventListener("scroll", () => {
+	if (tableHold > 0 && tableHoldNeeded() <= 0) {
+		holdTable(0);
+	}
+}, { passive: true });
 searchInput.addEventListener("input", () => {
 	state.query = searchInput.value.trim().toLowerCase();
 	searchClear.hidden = searchInput.value === "";
@@ -912,7 +918,7 @@ function filtersActive() {
 // ---------- Rendering ----------
 
 function render() {
-	holdTableHeight();
+	holdTable(window.scrollY + window.innerHeight);
 	const anchor = rowByIndex(state.selected)?.tr;
 	const anchorTop = anchor?.isConnected ? anchor.getBoundingClientRect().top : null;
 	state.visible = visibleRows();
@@ -925,14 +931,22 @@ function render() {
 	renderOverviewStrip();
 	renderInspector();
 	settleTable(anchorTop);
+	holdTable(Math.max(0, tableHoldNeeded()));
 }
 
-// A new row set may be shorter than the page scrolled past. Before it renders, the table area keeps the
-// height that holds the page where it is, so the browser does not pull the page back and move the toolbar.
-// The height is given back as the page scrolls up, so a short result needs no scrollbar.
-function holdTableHeight() {
-	const below = document.scrollingElement.scrollHeight - window.scrollY - window.innerHeight;
-	tableScroll.style.setProperty("--hold", `${Math.max(0, tableScroll.offsetHeight - below)}px`);
+// A new row set may be shorter than the page scrolled past. Space under the table holds the page where it
+// is, so the browser does not pull it back and move the toolbar. Render sets it to what the page needs;
+// scrolling never resizes it, which would fight the browser's scroll, and only drops it once it holds
+// nothing, so a short result needs no scrollbar.
+function holdTable(height) {
+	tableHold = height;
+	tableScroll.style.setProperty("--hold", `${height}px`);
+}
+
+// At the top the page needs no height of its own, however short the rows are.
+function tableHoldNeeded() {
+	const content = document.scrollingElement.scrollHeight - tableHold;
+	return window.scrollY === 0 ? 0 : window.scrollY + window.innerHeight - content;
 }
 
 // A new row set never moves the table itself. A selected row stays where it was on screen; without one
