@@ -3,6 +3,14 @@ import { findIPs } from "./ipinput.js";
 const MAX_IPS = 500;
 const THEME_KEY = "oipl-theme";
 const OVERVIEW_KEY = "oipl-overview";
+// Saved only after the person turns Recent lookups on; turning it off deletes the key.
+const RECENT_KEY = "oipl-recent";
+const RECENT_LIMIT = 20;
+const RECENT_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+// A paste with more IP text than this is not saved, so the list stays small.
+const RECENT_MAX_CHARS = 64 * 1024;
+// Lookups that Back and Forward can return to. They live in this page's memory only.
+const VISITED_LIMIT = 20;
 const DESKTOP_QUERY = "(width >= 1180px) and (height >= 620px)";
 // Highlighting a huge paste would slow down typing; the readout still counts every IP.
 const MAX_HIGHLIGHT_CHARS = 200_000;
@@ -142,6 +150,9 @@ const COLUMNS = [
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const recentTime = new Intl.DateTimeFormat("en-US", {
+	month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+});
 const desktop = window.matchMedia(DESKTOP_QUERY);
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
@@ -171,6 +182,7 @@ const tbody = $("[data-body]");
 const emptyNode = $("[data-empty]");
 const inspector = $("[data-inspector]");
 const legal = $("[data-legal]");
+const recentNode = $("[data-recent]");
 const scrim = $("[data-scrim]");
 const toast = $("[data-toast]");
 
@@ -201,6 +213,7 @@ const state = {
 	menu: null,
 	toastTimer: 0,
 };
+const visited = new Map();
 
 // Popover menus, keyed by name. Facet menus are added per lookup.
 const menus = new Map([
@@ -356,14 +369,26 @@ window.addEventListener("resize", () => {
 		closeMenu();
 	}
 });
-window.addEventListener("hashchange", () => {
-	const bearer = shareBearer();
-	if (bearer) {
-		void loadSharedLookup(bearer);
+// Back and Forward, and a share link pasted into the address bar, all land here.
+window.addEventListener("popstate", () => {
+	const lookup = visited.get(window.history.state?.visit);
+	if (lookup) {
+		openVisited(lookup);
+	} else if (shareBearer()) {
+		void loadSharedLookup(shareBearer());
+	} else {
+		showHome();
+	}
+});
+// Another tab may turn Recent lookups on or off, clear it, or add to it.
+window.addEventListener("storage", (event) => {
+	if (event.key === RECENT_KEY || event.key === null) {
+		renderRecent();
 	}
 });
 
 updateDraft();
+renderRecent();
 void loadClientIP();
 if (shareBearer()) {
 	void loadSharedLookup(shareBearer());
@@ -496,7 +521,7 @@ async function submitLookup() {
 	}
 	const reqId = ++state.requestId;
 	const text = input.value;
-	const { body } = state.draft;
+	const { body, found } = state.draft;
 	setBusy(true);
 	try {
 		const report = await request(form.action, {
@@ -507,8 +532,10 @@ async function submitLookup() {
 		if (state.requestId !== reqId) {
 			return;
 		}
-		clearShareHash();
-		showLookup({ text, body, report, shared: false });
+		const lookup = { text, body, report, shared: false };
+		window.history.pushState(visit(lookup), "", pagePath());
+		saveRecent(ipLines(text, found), report.stats.unique);
+		showLookup(lookup);
 	} catch (err) {
 		if (state.requestId !== reqId) {
 			return;
@@ -523,7 +550,7 @@ async function submitLookup() {
 
 async function loadSharedLookup(bearer) {
 	const reqId = ++state.requestId;
-	setStatus("Loading shared lookup…", "");
+	setLoading(true);
 	setBusy(true);
 	try {
 		const shared = await request("/api/shares/resolve", jsonRequest({ bearer }));
@@ -542,12 +569,16 @@ async function loadSharedLookup(bearer) {
 			return;
 		}
 		state.share = { body, path: `/#s=${encodeURIComponent(bearer)}` };
-		showLookup({ text: shared.input, body, report, shared: true });
+		// Opened shares are not saved to Recent lookups: someone else chose those IPs.
+		const lookup = { text: shared.input, body, report, shared: true };
+		window.history.replaceState(visit(lookup), "");
+		showLookup(lookup);
 	} catch (err) {
 		if (state.requestId !== reqId) {
 			return;
 		}
-		clearShareHash();
+		setLoading(false);
+		window.history.replaceState(null, "", pagePath());
 		setStatus(`Shared lookup unavailable. ${err.message}`, "error");
 		if (document.body.dataset.phase === "results") {
 			setDrawer(true);
@@ -609,13 +640,15 @@ function shareBearer() {
 	return new URLSearchParams(window.location.hash.slice(1)).get("s") || "";
 }
 
-function clearShareHash() {
-	window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+// The page's address without a share link's fragment.
+function pagePath() {
+	return `${window.location.pathname}${window.location.search}`;
 }
 
 // ---------- Phases ----------
 
 function setPhase(phase) {
+	setLoading(false);
 	document.body.dataset.phase = phase;
 	resultsNode.hidden = phase !== "results";
 	(phase === "results" ? tableWrap : mainNode).append(legal);
@@ -652,7 +685,37 @@ function showLookup(lookup) {
 	renderComposer();
 }
 
+// Theme.js turns the loading screen on before the first paint when the page opens a share link.
+function setLoading(loading) {
+	document.documentElement.toggleAttribute("data-loading", loading);
+}
+
+// Each lookup gets its own browser history entry. The entry holds only an id; the lookup, with the pasted
+// text, stays in this page's memory, so the browser never writes it to disk. After a reload the entry
+// opens the start page.
+function visit(lookup) {
+	const id = Math.random().toString(36).slice(2);
+	visited.set(id, lookup);
+	if (visited.size > VISITED_LIMIT) {
+		visited.delete(visited.keys().next().value);
+	}
+	return { visit: id };
+}
+
+function openVisited(lookup) {
+	state.requestId += 1;
+	setBusy(false);
+	input.value = lookup.text;
+	updateDraft();
+	showLookup(lookup);
+}
+
 function goHome() {
+	window.history.pushState(null, "", pagePath());
+	showHome();
+}
+
+function showHome() {
 	state.requestId += 1;
 	setBusy(false);
 	state.lookup = null;
@@ -665,8 +728,8 @@ function goHome() {
 	clearStatus();
 	closeMenu();
 	setDrawer(false);
-	clearShareHash();
 	setPhase("idle");
+	renderRecent();
 	replaceDraft("");
 }
 
@@ -2045,6 +2108,81 @@ function handleKeydown(event) {
 			void copyWithToast(row.ip, `Copied ${row.ip}`, $(".row-copy", row.tr));
 		}
 	}
+}
+
+// ---------- Recent lookups ----------
+
+// The start page lists recent lookups once the person turns the list on. Each keeps only the IPs of the
+// lookup, line by line; the rest of the text, and lines without IPs, are never saved.
+function recentLookups() {
+	const saved = localStorage.getItem(RECENT_KEY);
+	if (saved === null) {
+		return null;
+	}
+	const since = Date.now() - RECENT_MAX_AGE;
+	return JSON.parse(saved).filter((entry) => entry.at > since);
+}
+
+function saveRecent(ips, unique) {
+	const entries = recentLookups();
+	if (entries === null || ips.length > RECENT_MAX_CHARS) {
+		return;
+	}
+	const rest = entries.filter((entry) => entry.ips !== ips).slice(0, RECENT_LIMIT - 1);
+	localStorage.setItem(RECENT_KEY, JSON.stringify([{ ips, unique, at: Date.now() }, ...rest]));
+}
+
+// Turning the list on also clears it; turning it off deletes everything saved.
+function setRecent(on) {
+	if (on) {
+		localStorage.setItem(RECENT_KEY, "[]");
+	} else {
+		localStorage.removeItem(RECENT_KEY);
+	}
+	renderRecent();
+	$("[data-recent-toggle]", recentNode).focus();
+}
+
+function renderRecent() {
+	const entries = recentLookups();
+	const action = (text, onclick, toggle) => h("button", {
+		class: "btn btn-quiet", type: "button", "data-recent-toggle": toggle, text, onclick,
+	});
+	const list = entries?.length > 0 && h("ul", { class: "recent-list" }, entries.map((entry) => h("li", {},
+		h("button", {
+			class: "recent-item",
+			type: "button",
+			onclick() {
+				replaceDraft(entry.ips);
+				void submitLookup();
+			},
+		},
+		h("span", { class: "recent-ips mono", text: entry.ips.split("\n", 1)[0] }),
+		h("span", {
+			class: "recent-meta",
+			text: `${plural(entry.unique, "unique IP")} · ${recentTime.format(entry.at)}`,
+		})))));
+	fill(recentNode,
+		h("div", { class: "recent-head" },
+			h("h2", { class: "h", id: "recent-title", text: "Recent lookups" }),
+			list && action("Clear", () => setRecent(true)),
+			action(entries ? "Turn off" : "Turn on", () => setRecent(!entries), true)),
+		list || h("p", {
+			class: "recent-note",
+			text: entries
+				? "Your lookups will appear here. Only their IPs are saved, in this browser."
+				: "Off. When on, the IPs of your lookups are saved in this browser.",
+		}));
+}
+
+// The IPs on each line of the text that has any, in order and separated by spaces.
+function ipLines(text, found) {
+	const lines = new Map();
+	for (const { ip, start } of found) {
+		const line = text.lastIndexOf("\n", start);
+		lines.set(line, lines.has(line) ? `${lines.get(line)} ${ip}` : ip);
+	}
+	return [...lines.values()].join("\n");
 }
 
 // ---------- Overview preference ----------

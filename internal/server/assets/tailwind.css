@@ -299,7 +299,8 @@ body[data-busy] .progress {
   width: 100%; max-width: 1480px; margin: 0 auto; padding: 20px 24px;
 }
 body[data-phase="results"] .start { display: contents; }
-body[data-phase="results"] .you, body[data-phase="results"] .legend { display: none; }
+body[data-phase="results"] .side, body[data-phase="results"] .legend { display: none; }
+.side { display: grid; gap: 20px; }
 .panel, .table-wrap {
   background: var(--surface); backdrop-filter: blur(24px) saturate(140%);
   border: 1px solid var(--line); border-radius: var(--radius);
@@ -392,6 +393,35 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
 .legend-intro { margin: 4px 0 14px; color: var(--ink-2); font-size: 0.8125rem; }
 .legend-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 28px; }
 .legend-item p { margin-top: 6px; color: var(--ink-2); font-size: 0.8125rem; }
+
+/* Recent lookups */
+.recent { padding: 14px 16px 16px; }
+.recent-head { display: flex; align-items: center; gap: 4px; margin: -4px -8px 0 0; }
+.recent-head .h { margin-right: auto; }
+.recent-note { margin-top: 6px; color: var(--ink-3); font-size: 0.8125rem; }
+.recent-list { margin: 8px -8px -6px; padding: 0; list-style: none; }
+.recent-item {
+  display: grid; gap: 2px; width: 100%; padding: 7px 8px; text-align: left;
+  background: transparent; border: 0; border-radius: var(--radius-ctl); transition: background-color 0.15s;
+}
+.recent-item:hover { background: var(--hover); }
+.recent-ips {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 0.8125rem;
+}
+.recent-meta { color: var(--ink-3); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+
+/* Loading screen for a shared link */
+.loading { display: none; }
+:root[data-loading] .loading {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  padding: 48px 24px; color: var(--ink-2); font-size: 0.875rem;
+}
+:root[data-loading] :is(.start, .results, .legal, .trigger, .bar-new) { display: none; }
+.spinner {
+  width: 28px; height: 28px; border: 3px solid var(--line-strong); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { rotate: 360deg; } }
 
 /* ---------- Flag labels ---------- */
 .lbl {

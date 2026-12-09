@@ -106,10 +106,14 @@
         </form>
       </section>
 
-      <aside class="panel you" aria-labelledby="you-title">
-        <h2 class="h" id="you-title">Your IP address</h2>
-        <div data-you><p class="muted">Loading…</p></div>
-      </aside>
+      <div class="side">
+        <aside class="panel you" aria-labelledby="you-title">
+          <h2 class="h" id="you-title">Your IP address</h2>
+          <div data-you><p class="muted">Loading…</p></div>
+        </aside>
+
+        <section class="panel recent" aria-labelledby="recent-title" data-recent></section>
+      </div>
 
       <section class="panel legend" aria-labelledby="legend-title">
         <h2 class="h" id="legend-title">Flag reference</h2>
@@ -172,6 +176,11 @@
           </div>
         </div>
       </section>
+    </div>
+
+    <div class="loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>Opening shared lookup…</p>
     </div>
 
     <section class="results" data-results aria-label="Lookup results" hidden>
