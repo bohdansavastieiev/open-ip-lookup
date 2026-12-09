@@ -674,8 +674,8 @@ function showLookup(lookup) {
 	searchInput.value = "";
 	searchClear.hidden = true;
 	state.sort = null;
-	state.selected = desktop.matches && state.rows.length === 1 ? 0 : null;
-	state.inspectorOpen = state.selected !== null;
+	state.selected = null;
+	state.inspectorOpen = false;
 	state.flagGroups = buildFlagGroups();
 	state.overviewOpen = overviewPreferred();
 	state.allContexts = false;
