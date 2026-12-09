@@ -207,13 +207,13 @@ const state = {
 	overviewOpen: overviewPreferred(),
 	allContexts: false,
 	requestId: 0,
-	sharePending: null,
 	drawerOpen: false,
 	menu: null,
 	toastTimer: 0,
 };
 const visited = new Map();
-// Share link paths by the looked-up IPs, so a lookup is shared once even after Back and Forward.
+// Share link paths, or the requests creating them, by the looked-up IPs, so the same IPs are shared once,
+// also after Back and Forward.
 const shareLinks = new Map();
 
 // Popover menus, keyed by name. Facet menus are added per lookup.
@@ -569,7 +569,7 @@ async function loadSharedLookup(bearer) {
 		if (state.requestId !== reqId) {
 			return;
 		}
-		shareLinks.set(body, `/#s=${encodeURIComponent(bearer)}`);
+		shareLinks.set(body, Promise.resolve(`/#s=${encodeURIComponent(bearer)}`));
 		const lookup = { text: shared.input, body, report, shared: true };
 		window.history.replaceState(visit(lookup), "");
 		saveRecent(ipLines(shared.input, found), report.stats.unique);
@@ -1375,27 +1375,16 @@ async function fillShareLink(pop, link, copy, status) {
 	const { lookup } = state;
 	try {
 		if (!shareLinks.has(lookup.body)) {
-			let pending = state.sharePending;
-			if (pending?.body !== lookup.body) {
-				const ips = new URLSearchParams(lookup.body).get("input");
-				const promise = request("/api/shares", jsonRequest({ input: ips }));
-				pending = { body: lookup.body, promise };
-				state.sharePending = pending;
-			}
-			let created;
-			try {
-				created = await pending.promise;
-			} finally {
-				if (state.sharePending === pending) {
-					state.sharePending = null;
-				}
-			}
-			shareLinks.set(lookup.body, created.path);
+			const ips = new URLSearchParams(lookup.body).get("input");
+			const creating = request("/api/shares", jsonRequest({ input: ips })).then((created) => created.path);
+			shareLinks.set(lookup.body, creating);
+			creating.catch(() => shareLinks.delete(lookup.body));
 		}
+		const path = await shareLinks.get(lookup.body);
 		if (state.lookup !== lookup || state.menu !== "share" || !link.isConnected) {
 			return;
 		}
-		link.value = new URL(shareLinks.get(lookup.body), window.location.origin).href;
+		link.value = new URL(path, window.location.origin).href;
 		copy.disabled = false;
 		link.select();
 		await writeClipboard(link.value);
@@ -2130,8 +2119,13 @@ function saveRecent(ips, unique) {
 	if (entries === null || ips.length > RECENT_MAX_CHARS) {
 		return;
 	}
-	const rest = entries.filter((entry) => entry.ips !== ips).slice(0, RECENT_LIMIT - 1);
-	localStorage.setItem(RECENT_KEY, JSON.stringify([{ ips, unique, at: Date.now() }, ...rest]));
+	// The same IPs again move their entry to the top. It keeps its lines: an opened share link carries
+	// one IP per line, so it would lose them.
+	const flat = (text) => text.replaceAll("\n", " ");
+	const same = entries.find((entry) => flat(entry.ips) === flat(ips));
+	const rest = entries.filter((entry) => entry !== same).slice(0, RECENT_LIMIT - 1);
+	const entry = { ips: same?.ips ?? ips, unique, at: Date.now() };
+	localStorage.setItem(RECENT_KEY, JSON.stringify([entry, ...rest]));
 }
 
 // Turning the list on also clears it; turning it off deletes everything saved.
