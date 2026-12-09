@@ -33,8 +33,7 @@ type Manager struct {
 	hasIPLocate bool
 	shares      *share.Store
 
-	sanctionsNoticeUntil time.Time
-	skippedSources       map[source.ID]error
+	skippedSources map[source.ID]error
 
 	shareCleanupCancel context.CancelFunc
 	shareCleanupDone   <-chan struct{}
@@ -50,12 +49,6 @@ func (m *Manager) Run(ctx context.Context) error {
 	}
 	m.logger.Info("share store opened")
 	m.startShareCleanup(ctx)
-
-	noticeUntil, err := sanctionsNoticeUntil(m.cfg.Sources.DataDir, time.Now())
-	if err != nil {
-		return errors.Join(err, m.Close())
-	}
-	m.sanctionsNoticeUntil = noticeUntil
 
 	updater := update.New(m.cfg.Sources, m.logger)
 	events := make(chan update.SyncEvent, 1)
@@ -257,10 +250,6 @@ func (m *Manager) SpamhausAttribution() *dataset.SpamhausAttribution {
 	defer m.mu.RUnlock()
 
 	return m.dataset.SpamhausAttribution()
-}
-
-func (m *Manager) ShowSanctionsNotice() bool {
-	return time.Now().Before(m.sanctionsNoticeUntil)
 }
 
 func (m *Manager) Report(raw string) *report.Report {

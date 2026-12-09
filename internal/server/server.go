@@ -60,7 +60,6 @@ type service interface {
 	HasMaxMind() bool
 	HasIPLocate() bool
 	SpamhausAttribution() *dataset.SpamhausAttribution
-	ShowSanctionsNotice() bool
 	Report(string) *report.Report
 	LookupIP(netip.Addr) report.IPInfo
 	CreateShare(context.Context, string) (share.Created, error)

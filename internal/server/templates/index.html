@@ -3,101 +3,249 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Open IP Lookup</title>
   <link rel="icon" type="image/png" sizes="64x64" href="/static/icons/favicon.png">
   <link rel="preload" href="/static/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/JetBrainsMono.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/styles.css">
   <script type="module" src="/static/app.js"></script>
 </head>
-<body class="page-shell"{{if .ShowSanctionsNotice}} data-sanctions-notice{{end}}>
-  <main class="page-layout">
-    <header class="hero">
-      <div>
-        <h1 class="hero-title">
-          <a class="hero-brand" href="/" aria-label="Open IP Lookup home">
-            <img class="hero-logo" src="/static/icons/icon-header.png" width="48" height="48" alt="">
-            <span>Open IP Lookup</span>
-          </a>
-        </h1>
-        <p class="hero-copy">
-          Paste IP addresses or raw text containing IPs to retrieve geolocation, ISP/provider, and network attributes including VPN, proxy, hosting, and data center indicators.
-          <br>
-          <a class="hero-link" href="https://github.com/bohdansavastieiev/open-ip-lookup" target="_blank" rel="noopener noreferrer">
-            View on GitHub
-            <svg class="hero-link-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path>
-            </svg>
-          </a>
-        </p>
-      </div>
-      <div class="lookup-limit-badge">
-        500 unique IPs max per lookup
-      </div>
-    </header>
+<body data-phase="idle">
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></symbol>
+    <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.8 9.2a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"/><path d="M9.2 6.8a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-down" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+    <symbol id="i-up" viewBox="0 0 16 16"><path d="m4 10 4-4 4 4"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4"/></symbol>
+    <symbol id="i-right" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></symbol>
+    <symbol id="i-left" viewBox="0 0 16 16"><path d="m10 4-4 4 4 4"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 16 16"><path d="M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M3.4 12.6l.9-.9M11.7 4.3l.9-.9"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 16 16"><path d="M13.5 9.3A5.8 5.8 0 0 1 6.7 2.5a5.8 5.8 0 1 0 6.8 6.8z"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 16 16"><path d="m10.8 2.7 2.5 2.5-7.6 7.6-3.2.7.7-3.2z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></symbol>
+    <symbol id="i-gh" viewBox="0 0 16 16"><path class="solid" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></symbol>
+  </svg>
 
-    <form
-      action="/api/lookup"
-      method="post"
-      autocomplete="off"
-      data-lookup-form
-      data-max-body-bytes="{{.MaxLookupBodyBytes}}"
-      class="lookup-card"
-    >
-      <label for="lookup-input" class="sr-only">Lookup input</label>
-      <textarea
-        id="lookup-input"
-        name="input"
-        rows="3"
-        autocomplete="off"
-        data-lookup-input
-        class="lookup-input"
-        placeholder="Paste IP addresses or any text containing them."
-      ></textarea>
-      <div class="lookup-actions">
-        <span class="input-size" data-input-size></span>
-        <button
-          type="submit"
-          data-submit-button
-          class="button-primary"
-          disabled
+  <header class="bar">
+    <a class="brand" href="/" aria-label="Open IP Lookup home">
+      <img src="/static/icons/icon-header.png" width="28" height="28" alt="">
+      <span>Open IP Lookup</span>
+    </a>
+    <button class="trigger" type="button" data-trigger aria-expanded="false" aria-controls="composer">
+      <svg class="i"><use href="#i-edit"/></svg>
+      <span class="trigger-stats" data-trigger-stats></span>
+      <span class="trigger-snippet" data-trigger-snippet></span>
+      <span class="trigger-badge" data-trigger-shared hidden>Shared</span>
+      <span class="trigger-badge" data-trigger-skipped title="Over the 500 IP limit" hidden></span>
+      <span class="trigger-edited" data-trigger-edited hidden>Edited</span>
+      <svg class="i trigger-chevron"><use href="#i-down"/></svg>
+    </button>
+    <button class="bar-link bar-new" type="button" data-new aria-label="New lookup">
+      <svg class="i"><use href="#i-plus"/></svg><span>New</span>
+    </button>
+    <div class="bar-end">
+      <a class="bar-link" href="https://github.com/bohdansavastieiev/open-ip-lookup" target="_blank" rel="noopener noreferrer" aria-label="View on GitHub">
+        <svg class="i"><use href="#i-gh"/></svg><span>GitHub</span>
+      </a>
+      <button class="bar-link" type="button" data-theme-toggle aria-label="Switch theme">
+        <svg class="i i-moon"><use href="#i-moon"/></svg><svg class="i i-sun"><use href="#i-sun"/></svg>
+      </button>
+    </div>
+  </header>
+  <div class="progress" aria-hidden="true"></div>
+
+  <main class="main" data-main>
+    <div class="start">
+      <section class="panel composer" id="composer" aria-labelledby="composer-title">
+        <form
+          action="/api/lookup"
+          method="post"
+          autocomplete="off"
+          data-lookup-form
+          data-max-body-bytes="{{.MaxLookupBodyBytes}}"
         >
-          Lookup
-        </button>
+          <div class="composer-head">
+            <label class="h" id="composer-title" for="lookup-input">Paste IPs or any text that contains them</label>
+            <span class="composer-limit">Up to 500 unique IPs per lookup</span>
+            <button class="icon-btn drawer-only" type="button" data-close-drawer aria-label="Close">
+              <svg class="i"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="editor">
+            <div class="backdrop" data-backdrop aria-hidden="true"></div>
+            <textarea
+              id="lookup-input"
+              name="input"
+              spellcheck="false"
+              autocapitalize="off"
+              autocomplete="off"
+              data-lookup-input
+              placeholder="Paste IPs here to get Geo/ASN and flags."
+            ></textarea>
+          </div>
+          <div class="composer-foot">
+            <p class="readout" data-readout></p>
+            <p class="sr-only" role="status" aria-live="polite" data-live-status></p>
+            <div class="composer-actions">
+              <button class="btn btn-quiet drawer-only" type="button" data-revert hidden>Revert changes</button>
+              <button class="btn btn-quiet" type="button" data-clear hidden>Clear</button>
+              <button class="btn drawer-only" type="button" data-close-drawer>Close</button>
+              <button class="btn btn-primary" type="submit" data-submit disabled>Look up</button>
+            </div>
+          </div>
+          <p class="privacy">
+            <svg class="i"><use href="#i-lock"/></svg>
+            Only the IPs are sent. The rest of the text stays in this browser.
+          </p>
+        </form>
+      </section>
+
+      <aside class="panel you" aria-labelledby="you-title">
+        <h2 class="h" id="you-title">Your IP address</h2>
+        <div data-you><p class="muted">Loading…</p></div>
+      </aside>
+
+      <section class="panel legend" aria-labelledby="legend-title">
+        <h2 class="h" id="legend-title">Flag reference</h2>
+        <p class="legend-intro">Solid or tinted: listed. Dashed: possible. Hatched: not publicly routable.</p>
+        <div class="legend-grid">
+          <div class="legend-item">
+            <div class="lbls">
+              <span class="lbl" data-fam="sanctions" data-tier="solid">OFAC</span>
+              <span class="lbl" data-fam="sanctions" data-tier="possible">Possible OFAC</span>
+              <span class="lbl" data-fam="sanctions">Sanctioned Country</span>
+            </div>
+            <p>OFAC marks places under full US sanctions: Cuba, Iran, North Korea, Crimea, and the parts of
+              Donetsk and Luhansk held by Russia since 2014. Possible OFAC marks addresses that may be in such
+              a place or elsewhere in occupied Ukraine but cannot be confirmed, and Sanctioned Country marks
+              Russia, Belarus, Venezuela, and Myanmar, which face partial US sanctions.</p>
+          </div>
+          <div class="legend-item">
+            <div class="lbls"><span class="lbl" data-fam="risk" data-tier="solid">High Risk</span></div>
+            <p>Addresses listed as recently used for attacks, such as guessing passwords or probing servers
+              for weak spots, and network blocks known to be hijacked or run for spam.</p>
+          </div>
+          <div class="legend-item">
+            <div class="lbls">
+              <span class="lbl" data-fam="anon">VPN</span>
+              <span class="lbl" data-fam="anon">Proxy</span>
+              <span class="lbl" data-fam="anon" data-tier="possible">Possible Proxy</span>
+              <span class="lbl" data-fam="anon">Tor Exit</span>
+              <span class="lbl" data-fam="anon">Tor Relay</span>
+            </div>
+            <p>Addresses that pass along someone else's traffic, so the real sender is hidden behind them:
+              VPNs, proxies, and Tor exits. A Tor Relay passes traffic only inside Tor, so visits from it are
+              usually not from Tor users.</p>
+          </div>
+          <div class="legend-item">
+            <div class="lbls">
+              <span class="lbl" data-fam="bots">Scanner</span>
+              <span class="lbl" data-fam="bots">Crawler</span>
+            </div>
+            <p>Automated programs, not people. Scanners check computers across the internet for running
+              services and weak spots, and Crawlers fetch web pages for search engines, AI services, and
+              similar tools.</p>
+          </div>
+          <div class="legend-item">
+            <div class="lbls">
+              <span class="lbl" data-fam="dc">Datacenter</span>
+              <span class="lbl" data-fam="dc" data-tier="possible">Possible Datacenter</span>
+            </div>
+            <p>Addresses of companies that rent out servers, such as cloud and hosting providers, rather
+              than home, office, or mobile connections. Possible Datacenter is a guess from the name of the
+              network's owner.</p>
+          </div>
+          <div class="legend-item">
+            <div class="lbls">
+              <span class="lbl" data-fam="bogon">Special Use</span>
+              <span class="lbl" data-fam="bogon">Unallocated</span>
+            </div>
+            <p>Addresses reserved for private networks and other technical uses, and addresses not yet given
+              to anyone. They do not belong to normal visitors on the public internet, so no location or
+              network is shown.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="results" data-results aria-label="Lookup results" hidden>
+      <div class="pane">
+        <div class="chrome" data-chrome>
+          <div class="pills" data-pills role="group" aria-label="Flags in this lookup"></div>
+          <div class="toolbar">
+            <div class="search">
+              <svg class="i"><use href="#i-search"/></svg>
+              <input type="search" data-search aria-label="Search rows" placeholder="Search IP, place, network" autocomplete="off" spellcheck="false">
+              <button class="search-clear" type="button" data-search-clear aria-label="Clear search" hidden>
+                <svg class="i"><use href="#i-x"/></svg>
+              </button>
+            </div>
+            <div class="facets" data-facets></div>
+            <label class="sort-field"><span>Sort</span><select data-sort-select></select></label>
+            <div class="toolbar-end">
+              <span class="showing" data-showing></span>
+              <div class="menu-anchor">
+                <button class="btn" type="button" data-menu-button="copy" aria-expanded="false">
+                  <svg class="i"><use href="#i-copy"/></svg>Copy<svg class="i"><use href="#i-down"/></svg>
+                </button>
+                <div class="pop pop-end actions" data-menu="copy" hidden></div>
+              </div>
+              <div class="menu-anchor">
+                <button class="btn" type="button" data-menu-button="share" aria-expanded="false">
+                  <svg class="i"><use href="#i-link"/></svg>Share
+                </button>
+                <div class="pop pop-end share" data-menu="share" hidden></div>
+              </div>
+              <button class="btn overview-btn" type="button" data-overview>Overview</button>
+            </div>
+          </div>
+        </div>
+        <div class="table-scroll" data-table-scroll>
+          <div class="chips" data-chips hidden></div>
+          <div class="table-wrap">
+            <table data-table>
+              <caption class="sr-only">Lookup results, one row per unique IP</caption>
+              <colgroup data-cols></colgroup>
+              <thead><tr data-head></tr></thead>
+              <tbody data-body></tbody>
+            </table>
+            <div class="empty" data-empty hidden>
+              <h3>No IPs match these filters</h3>
+              <button class="btn" type="button" data-clear-filters>Clear all filters</button>
+            </div>
+          </div>
+        </div>
       </div>
-    </form>
+      <aside class="inspector" data-inspector aria-label="IP details"></aside>
+    </section>
 
-    <p class="lookup-status" data-status="idle" role="status" aria-live="polite" data-lookup-status></p>
-    <section aria-label="Lookup controls" data-lookup-controls hidden></section>
-    <section aria-label="Lookup results" data-lookup-results></section>
-
-    <footer class="site-footer">
+    <footer class="legal" data-legal>
       {{if .HasMaxMind}}
-      <p class="site-footer-copy">
+      <p>
         This product includes GeoLite2 data created by MaxMind, available from
-        <a class="site-link" href="https://www.maxmind.com">
-          https://www.maxmind.com
-        </a>.
+        <a href="https://www.maxmind.com" target="_blank" rel="noopener noreferrer">maxmind.com</a>.
       </p>
       {{end}}
       {{if .HasIPLocate}}
-      <p class="site-footer-copy">
-        IP address data powered by
-        <a class="site-link" href="https://www.iplocate.io">
-          IPLocate.io
-        </a>.
-      </p>
+      <p>IP address data powered by <a href="https://www.iplocate.io" target="_blank" rel="noopener noreferrer">IPLocate.io</a>.</p>
       {{end}}
       {{if .Spamhaus}}
-      <p class="site-footer-copy">
+      <p>
         High-risk network data includes DROP lists by
-        <a class="site-link" href="https://www.spamhaus.org/blocklists/do-not-route-or-peer/">
-          The Spamhaus Project
-        </a>
+        <a href="https://www.spamhaus.org/blocklists/do-not-route-or-peer/" target="_blank" rel="noopener noreferrer">The Spamhaus Project</a>
         ({{.Spamhaus.Copyright}}, updated {{.Spamhaus.Date}}).
       </p>
       {{end}}
     </footer>
   </main>
+
+  <div class="scrim" data-scrim hidden></div>
+  <div class="toast" data-toast role="status" aria-live="polite"></div>
 </body>
 </html>

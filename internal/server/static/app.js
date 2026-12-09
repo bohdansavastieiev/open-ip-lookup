@@ -1,2423 +1,2091 @@
-import { extractIPs } from "./ipinput.js";
+import { findIPs } from "./ipinput.js";
 
-const IP_KIND = Object.freeze({
-	routable: "Routable",
-	specialUse: "Special Use",
-	unallocated: "Unallocated",
-});
+const MAX_IPS = 500;
+const THEME_KEY = "oipl-theme";
+const OVERVIEW_KEY = "oipl-overview";
+const DESKTOP_QUERY = "(width >= 1180px) and (height >= 620px)";
+// Highlighting a huge paste would slow down typing; the readout still counts every IP.
+const MAX_HIGHLIGHT_CHARS = 200_000;
+const MAX_HIGHLIGHTS = 5_000;
+const CONTEXT_PREVIEW = 4;
+const ROUTABLE = "Routable";
+const UNALLOCATED = "Unallocated";
+const NO_FLAGS = "No flags";
+const ANY_FLAG = "__flagged";
+const TIP_DELAY = 350;
 
-const SORT_DIRECTION = Object.freeze({
-	asc: "asc",
-	desc: "desc",
-});
-
-const TABLE_MODE = Object.freeze({
-	copy: "copy",
-	details: "details",
-});
-
-const TABLE_MODE_COOKIE = "open_ip_lookup_table_mode";
-const SANCTIONS_NOTICE_COOKIE = "open_ip_lookup_sanctions_notice_seen";
-
-const TABLE_COLUMNS = Object.freeze([
-	{ key: "ip", label: "IP" },
-	{ key: "occurrences", label: "Input" },
-	{ key: "country", label: "Country" },
-	{ key: "region", label: "Region" },
-	{ key: "city", label: "City" },
-	{ key: "asn", label: "ASN" },
-	{ key: "organization", label: "Organization" },
-	{ key: "flags", label: "Flags" },
+// Every tag a row can carry, from most to least severe, with the style of its label and what it means.
+const TAGS = new Map([
+	["OFAC", {
+		fam: "sanctions", tier: "solid",
+		about: "In a place under full US sanctions, which ban almost all business with it: Cuba, Iran, "
+			+ "North Korea, Crimea, or the parts of Ukraine's Donetsk and Luhansk regions held by Russia "
+			+ "since 2014. This includes internet providers based there, even when their addresses appear "
+			+ "to be in Russia.",
+	}],
+	["Possible OFAC", {
+		fam: "sanctions", tier: "possible",
+		about: "May be in a place under full US sanctions or in another part of Ukraine occupied by Russia, "
+			+ "but the data cannot confirm it. Location data has no front line, so this covers most of "
+			+ "Ukraine's Donetsk, Luhansk, Zaporizhzhia, and Kherson regions. It also covers internet "
+			+ "providers in occupied southern Ukraine and addresses registered in Cuba, Iran, or North "
+			+ "Korea but located elsewhere.",
+	}],
+	["Sanctioned Country", {
+		fam: "sanctions",
+		about: "In a country under partial US sanctions: Russia, Belarus, Venezuela, or Myanmar. These "
+			+ "sanctions target specific companies, people, and industries, not all business.",
+	}],
+	["High Risk", {
+		fam: "risk", tier: "solid",
+		about: "Listed as recently used for attacks, such as guessing passwords or probing servers for weak "
+			+ "spots, or as part of a network block known to be hijacked or run for spam. The list records "
+			+ "reports, not proof about who uses the address now.",
+	}],
+	["VPN", {
+		fam: "anon",
+		about: "Belongs to a VPN, a service people use to hide their real address and location. The real "
+			+ "visitor is someone else, possibly in another country, and many people may share this "
+			+ "address.",
+	}],
+	["Proxy", {
+		fam: "anon",
+		about: "A computer or device that forwards someone else's traffic, so websites see its address "
+			+ "instead of the sender's. In the last 7 days it worked as a public proxy that anyone can "
+			+ "use, or it is in an address block that bots send traffic through. The real sender is "
+			+ "someone else, often a bot.",
+	}],
+	["Possible Proxy", {
+		fam: "anon", tier: "possible",
+		about: "May forward someone else's traffic, so websites see its address instead of the sender's. "
+			+ "Possible because the sign is weaker: it last worked as a public proxy 8 to 30 days ago, or "
+			+ "only this single address, not its whole block, was recently seen carrying bot traffic.",
+	}],
+	["Tor Exit", {
+		fam: "anon",
+		about: "Tor is a free network that hides who is browsing. This address is where Tor traffic comes "
+			+ "out to websites, so the real visitor is hidden and can be anywhere. Many Tor users share "
+			+ "it.",
+	}],
+	["Tor Relay", {
+		fam: "anon",
+		about: "Part of Tor, a free network that hides who is browsing. This address passes Tor traffic "
+			+ "only inside the network and normally does not send Tor users to websites, so a visit from "
+			+ "it is usually not a Tor user.",
+	}],
+	["Scanner", {
+		fam: "bots",
+		about: "A computer that automatically connects to addresses across the whole internet to see what "
+			+ "services they run and which have known weaknesses. Usually run by security companies and "
+			+ "researchers.",
+	}],
+	["Crawler", {
+		fam: "bots",
+		about: "A program that automatically visits web pages for a search engine, AI service, website "
+			+ "ranking tool, or web archive. The service publishes this address as its own, so the visit "
+			+ "really comes from it, sometimes because one of its users asked it to fetch a page.",
+	}],
+	["Datacenter", {
+		fam: "dc",
+		about: "Belongs to a company that rents out servers, such as a cloud or web hosting provider, not "
+			+ "to a home, office, or mobile internet provider. Traffic from here usually comes from "
+			+ "software running on a server or from someone routing through it, as with a VPN or proxy.",
+	}],
+	["Possible Datacenter", {
+		fam: "dc", tier: "possible",
+		about: "Probably belongs to a company that rents out servers, such as a cloud or web hosting "
+			+ "provider, not to a home, office, or mobile internet provider. Possible because only the "
+			+ "name of the network's owner suggests it, with words like hosting or cloud.",
+	}],
+	[NO_FLAGS, {
+		fam: "none",
+		about: "A public address that is not on any list this tool checks. Home, office, and mobile "
+			+ "connections usually look like this, but so can servers and proxies nobody has listed.",
+	}],
+	["Special Use", {
+		fam: "bogon",
+		about: "Reserved for technical uses rather than the public internet, such as private home and "
+			+ "office networks, a computer talking to itself, or testing. In a log it usually means a "
+			+ "device inside the same network, not an outside visitor.",
+	}],
+	[UNALLOCATED, {
+		fam: "bogon",
+		about: "Not yet given to any network, so no real device on the internet should use it. In a log it "
+			+ "usually means a faked sender address or a misconfigured network.",
+	}],
 ]);
+const TAG_ORDER = [...TAGS.keys()];
 
-const FLAG_FILTER_KEY = "__flags";
-const FILTER_MENU_CLOSE_DELAY_MS = 150;
-const SANCTIONS_FLAGS = Object.freeze(["OFAC", "Possible OFAC", "Sanctioned Country"]);
-const SANCTIONS_NOTICE_FLAGS = Object.freeze([
-	["OFAC", "Cuba, Iran, North Korea, Crimea, and the so-called DNR and LNR."],
-	["Possible OFAC", "May be in one of those regions, including other occupied parts of Ukraine."],
-	["Sanctioned Country", "Russia, Belarus, Venezuela, and Burma."],
-]);
+// Countries and networks are filtered from their overview lists; the rest have a toolbar menu.
+const FACETS = [
+	{ key: "country", label: "Country", none: "No country", menu: true },
+	{ key: "region", label: "Region", none: "No region", menu: true },
+	{ key: "city", label: "City", none: "No city", menu: true },
+	{ key: "network", label: "Network", none: "No network", menu: true },
+	{ key: "family", label: "Version", menu: true },
+];
+const COLUMNS = [
+	{
+		key: "ip", label: "Address", col: "c-ip",
+		asc: "Address (ascending)", descLabel: "Address (descending)",
+	},
+	{ key: "seen", label: "Seen", col: "c-seen", desc: true, asc: "Least seen", descLabel: "Most seen" },
+	{ key: "country", label: "Country", col: "c-country", asc: "Country (A–Z)", descLabel: "Country (Z–A)" },
+	{ key: "region", label: "Region", col: "c-region", asc: "Region (A–Z)", descLabel: "Region (Z–A)" },
+	{ key: "city", label: "City", col: "c-city", asc: "City (A–Z)", descLabel: "City (Z–A)" },
+	{ key: "network", label: "Network", col: "c-net", asc: "ASN (ascending)", descLabel: "ASN (descending)" },
+	{
+		key: "flags", label: "Flags", col: "c-flags",
+		asc: "Flags (most severe)", descLabel: "Flags (least severe)",
+	},
+];
 
-const FILTER_GROUPS = Object.freeze([
-	{ key: "family", label: "IP version" },
-	{ key: "kind", label: "Kind" },
-	{ key: "country", label: "Country" },
-	{ key: "region", label: "Region" },
-	{ key: "city", label: "City" },
-	{ key: "asn", label: "ASN" },
-	{ key: "organization", label: "Organization" },
-]);
-
-const form = document.querySelector("[data-lookup-form]");
-const inputNode = document.querySelector("[data-lookup-input]");
-const inputSizeNode = document.querySelector("[data-input-size]");
-const statusNode = document.querySelector("[data-lookup-status]");
-const controlsNode = document.querySelector("[data-lookup-controls]");
-const resultsNode = document.querySelector("[data-lookup-results]");
-const submitButton = document.querySelector("[data-submit-button]");
-const textEncoder = new TextEncoder();
+const $ = (selector, root = document) => root.querySelector(selector);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-const scrollToLookupButton = renderScrollToLookupButton();
+const desktop = window.matchMedia(DESKTOP_QUERY);
+const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+
+const composer = $("#composer");
+const form = $("[data-lookup-form]");
+const input = $("[data-lookup-input]");
+const backdrop = $("[data-backdrop]");
+const readout = $("[data-readout]");
+const liveStatus = $("[data-live-status]");
+const submitButton = $("[data-submit]");
+const clearButton = $("[data-clear]");
+const revertButton = $("[data-revert]");
+const bar = $(".bar");
+const trigger = $("[data-trigger]");
+const mainNode = $("[data-main]");
+const resultsNode = $("[data-results]");
+const chromeNode = $("[data-chrome]");
+const facetsNode = $("[data-facets]");
+const showingNode = $("[data-showing]");
+const searchInput = $("[data-search]");
+const searchClear = $("[data-search-clear]");
+const sortSelect = $("[data-sort-select]");
+const tableWrap = $(".table-wrap");
+const table = $("[data-table]");
+const headRow = $("[data-head]");
+const tbody = $("[data-body]");
+const emptyNode = $("[data-empty]");
+const inspector = $("[data-inspector]");
+const legal = $("[data-legal]");
+const scrim = $("[data-scrim]");
+const toast = $("[data-toast]");
 
 const state = {
-	mode: "client",
-	report: null,
+	busy: false,
+	status: null,
+	draft: scanText(""),
+	lookup: null,
 	rows: [],
+	visible: [],
+	columns: [],
+	batchTags: new Map(),
+	orgs: new Map(),
+	isos: new Map(),
+	filters: emptyFilters(),
+	query: "",
 	sort: null,
-	filters: new Map(),
-	flagFilters: new Set(),
-	expandedRows: new Set(),
-	tableMode: readTableModeCookie(),
-	openFilterKey: null,
-	filterMenuCloseTimer: null,
-	isBusy: false,
-	isSharing: false,
-	copyMessageReset: null,
-	extractedInput: null,
-	extractedIPs: "",
-	lastLookupInput: null,
-	lastLookupBody: null,
-	lastLookupReport: null,
-	shareLookupBody: null,
-	sharePath: null,
-	sharedLookupInput: null,
-	shareButtonReset: null,
+	selected: null,
+	inspectorOpen: false,
+	inspectorOpener: null,
+	flagGroups: [],
+	overviewOpen: overviewPreferred(),
+	allContexts: false,
+	requestId: 0,
+	share: null,
+	sharePending: null,
+	drawerOpen: false,
+	menu: null,
+	toastTimer: 0,
 };
 
-document.body.appendChild(scrollToLookupButton);
-if (document.body.dataset.sanctionsNotice !== undefined && !hasSanctionsNoticeCookie()) {
-	document.body.appendChild(renderSanctionsNotice());
-}
+// Popover menus, keyed by name. Facet menus are added per lookup.
+const menus = new Map([
+	["copy", menuEntry("copy", renderCopyMenu)],
+	["share", menuEntry("share", renderShareMenu)],
+]);
 
-form.addEventListener("submit", handleLookupSubmit);
-inputNode.addEventListener("input", updateFormState);
-controlsNode.addEventListener("change", handleControlsChange);
-controlsNode.addEventListener("click", handleControlsClick);
-controlsNode.addEventListener("pointerover", handleControlsPointerOver);
-controlsNode.addEventListener("pointerout", handleControlsPointerOut);
-resultsNode.addEventListener("click", handleResultsClick);
-scrollToLookupButton.addEventListener("click", handleScrollToLookupClick);
-document.addEventListener("click", handleDocumentClick);
-window.addEventListener("scroll", updateScrollToLookupButton, { passive: true });
-window.addEventListener("resize", updateScrollToLookupButton);
-window.addEventListener("hashchange", handleHashChange);
-
-const initialShareBearer = sharedBearerFromHash();
-if (!initialShareBearer) {
-	clearLookupInput();
-}
-renderInitialState(initialShareBearer ? "Loading shared lookup..." : "Loading your IP information...");
-if (initialShareBearer) {
-	loadSharedLookup(initialShareBearer);
-} else {
-	loadClientIPReport();
-}
-updateFormState();
-
-async function handleLookupSubmit(event) {
+form.addEventListener("submit", (event) => {
 	event.preventDefault();
-
-	if (inputNode.value.trim() === "") {
-		showError("Enter IPs or text containing IPs.");
-		inputNode.focus();
+	void submitLookup();
+});
+input.addEventListener("input", () => {
+	clearStatus();
+	updateDraft();
+});
+function syncBackdropScroll() {
+	backdrop.scrollTop = input.scrollTop;
+	backdrop.scrollLeft = input.scrollLeft;
+}
+input.addEventListener("scroll", syncBackdropScroll, { passive: true });
+if (window.ResizeObserver) {
+	new ResizeObserver(syncBackdropScroll).observe(input);
+}
+input.addEventListener("keydown", (event) => {
+	if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+		event.preventDefault();
+		form.requestSubmit();
+	}
+});
+clearButton.addEventListener("click", () => replaceDraft(""));
+revertButton.addEventListener("click", () => replaceDraft(state.lookup.text));
+trigger.addEventListener("click", () => setDrawer(!state.drawerOpen));
+scrim.addEventListener("click", () => setDrawer(false));
+for (const button of document.querySelectorAll("[data-close-drawer]")) {
+	button.addEventListener("click", () => setDrawer(false));
+}
+$("[data-new]").addEventListener("click", goHome);
+$("[data-theme-toggle]").addEventListener("click", toggleTheme);
+$("[data-clear-filters]").addEventListener("click", clearFilters);
+// The lab cannot edit the page template, so the overview, the filter line, and the filter reset are
+// added here. The overview sits above the toolbar; its flags, countries, and networks are the filters for
+// those values. The toolbar sticks under the top bar, and its second line lists every active filter.
+const overviewStrip = h("section", {
+	class: "panel ov",
+	"data-overview-strip": "",
+	"aria-label": "Lookup overview",
+});
+const overviewBody = h("div", { class: "ov-body" });
+const overviewButton = $("[data-overview]");
+overviewStrip.append(overviewBody);
+chromeNode.before(overviewStrip);
+$("[data-pills]").remove();
+$("[data-chips]").remove();
+const clearAllButton = h("button", {
+	class: "btn btn-quiet clear-all", type: "button", text: "Clear filters", onclick: clearFilters,
+});
+showingNode.after(clearAllButton);
+const filterLine = h("div", { class: "filter-line", role: "group", "aria-label": "Active filters" });
+chromeNode.append(filterLine);
+// Away from the overview, its button brings the overview back into view instead of collapsing it.
+overviewButton.addEventListener("click", () => {
+	if (overviewButton.hasAttribute("data-away")) {
+		state.overviewOpen = true;
+		window.scrollTo({ top: 0, behavior: "smooth" });
+	} else {
+		state.overviewOpen = !state.overviewOpen;
+	}
+	rememberOverview();
+	renderOverviewStrip();
+});
+new IntersectionObserver(([entry]) => {
+	overviewButton.toggleAttribute("data-away", entry.intersectionRatio < 1);
+	renderOverviewButton();
+}, { rootMargin: `-${bar.offsetHeight}px 0px 0px 0px`, threshold: [0, 1] }).observe(overviewStrip);
+// The table header sticks under the toolbar, so it needs the toolbar's height.
+new ResizeObserver(() => {
+	const { height } = chromeNode.getBoundingClientRect();
+	document.documentElement.style.setProperty("--chrome-h", `${height}px`);
+}).observe(chromeNode);
+const tip = h("div", { class: "tip", role: "tooltip", id: "tip", hidden: true });
+document.body.append(tip);
+document.addEventListener("pointerover", (event) => {
+	const target = event.target.closest("[data-tip]");
+	if (target !== tipTarget) {
+		showTip(target, event.pointerType === "touch" ? 0 : TIP_DELAY);
+	}
+});
+document.addEventListener("pointerdown", (event) => {
+	if (event.pointerType !== "touch" || !event.target.closest("[data-tip]")) {
+		showTip(null);
+	}
+});
+document.addEventListener("focusin", (event) => {
+	if (event.target.matches(":focus-visible")) {
+		showTip(event.target.closest("[data-tip]"));
+	}
+});
+document.addEventListener("focusout", (event) => {
+	if (tipTarget?.contains(event.target)) {
+		showTip(null);
+	}
+});
+window.addEventListener("scroll", () => showTip(null), { capture: true, passive: true });
+searchInput.addEventListener("input", () => {
+	state.query = searchInput.value.trim().toLowerCase();
+	searchClear.hidden = searchInput.value === "";
+	render();
+});
+searchInput.addEventListener("keydown", (event) => {
+	if (event.key !== "Escape") {
 		return;
 	}
-
-	const input = inputNode.value;
-	const body = encodedLookupBody(input);
-	const maxBodyBytes = maxLookupBodyBytes();
-	if (byteLength(body) > maxBodyBytes) {
-		showError(`Input is too large. Limit: ${formatBytes(maxBodyBytes)}.`);
+	event.stopPropagation();
+	if (searchInput.value) {
+		clearSearch();
+	} else {
+		searchInput.blur();
+	}
+});
+searchClear.addEventListener("click", () => {
+	clearSearch();
+	searchInput.focus();
+});
+sortSelect.addEventListener("change", () => {
+	const [key, dir] = sortSelect.value.split(":");
+	state.sort = key ? { key, dir } : null;
+	render();
+});
+tbody.addEventListener("click", (event) => {
+	const tr = event.target.closest("tr[data-index]");
+	// Leave buttons alone, and keep a text selection so cells can be copied.
+	if (!tr || event.target.closest("button") || !window.getSelection().isCollapsed) {
 		return;
 	}
-	if (matchesLastLookup(input, body)) {
-		hideStatus();
-		scrollToLookupOutput();
-		return;
+	const index = Number(tr.dataset.index);
+	if (state.selected === index && state.inspectorOpen) {
+		closeInspector();
+	} else {
+		select(index);
 	}
+});
+document.addEventListener("pointerdown", (event) => {
+	if (state.menu && !menus.get(state.menu).anchor.contains(event.target)) {
+		closeMenu();
+	}
+});
+document.addEventListener("keydown", handleKeydown);
+// Only a width change moves menus; a height change is often just a touch keyboard opening.
+let viewportWidth = window.innerWidth;
+window.addEventListener("resize", () => {
+	if (window.innerWidth !== viewportWidth) {
+		viewportWidth = window.innerWidth;
+		closeMenu();
+	}
+});
+window.addEventListener("hashchange", () => {
+	const bearer = shareBearer();
+	if (bearer) {
+		void loadSharedLookup(bearer);
+	}
+});
 
-	state.mode = "lookup";
-	const shouldClearHash = shouldClearSharedHash(input);
-	setBusy(true);
-	hideStatus();
-	try {
-		const report = await lookup(body);
-		rememberLookup(input, body, report);
-		loadReport(report);
-		renderApp();
-		if (shouldClearHash) {
-			clearSharedHash();
+updateDraft();
+void loadClientIP();
+if (shareBearer()) {
+	void loadSharedLookup(shareBearer());
+}
+
+// ---------- Composer ----------
+
+function scanText(text) {
+	const found = findIPs(text);
+	const ips = found.map((item) => item.ip);
+	const unique = new Set(ips.map(canonicalIP));
+	return {
+		found,
+		unique: unique.size,
+		v6: [...unique].filter((ip) => ip.includes(":")).length,
+		body: new URLSearchParams({ input: ips.join("\n") }).toString(),
+	};
+}
+
+function updateDraft() {
+	state.draft = scanText(input.value);
+	renderComposer();
+}
+
+function replaceDraft(text) {
+	input.value = text;
+	clearStatus();
+	updateDraft();
+	input.focus();
+}
+
+function isDirty() {
+	return state.lookup === null || input.value !== state.lookup.text;
+}
+
+function maxBodyBytes() {
+	return Number(form.dataset.maxBodyBytes);
+}
+
+function renderComposer() {
+	const { found, unique, v6, body } = state.draft;
+	const tooLarge = body.length > maxBodyBytes();
+	const dirty = isDirty();
+	paintBackdrop();
+	clearButton.hidden = input.value === "";
+	revertButton.hidden = !(state.lookup && dirty);
+	submitButton.disabled = state.busy || unique === 0 || tooLarge || !dirty;
+	submitButton.textContent = state.busy ? "Looking up…" : "Look up";
+	$("[data-trigger-edited]").hidden = !(state.lookup && dirty);
+
+	readout.removeAttribute("data-tone");
+	if (state.status) {
+		readout.dataset.tone = state.status.tone;
+		readout.textContent = state.status.message;
+	} else if (input.value.trim() === "") {
+		readout.textContent = "";
+	} else if (unique === 0) {
+		readout.dataset.tone = "error";
+		readout.textContent = "No IPv4 or IPv6 addresses found.";
+	} else if (tooLarge) {
+		readout.dataset.tone = "error";
+		readout.textContent = `Too many IPs for one lookup. Limit: ${formatBytes(maxBodyBytes())} of IPs.`;
+	} else {
+		const mix = [unique - v6 && `${fmt(unique - v6)} IPv4`, v6 && `${fmt(v6)} IPv6`].filter(Boolean);
+		readout.replaceChildren(
+			h("strong", { text: `${fmt(found.length)} found` }), " · ",
+			h("strong", { text: `${fmt(unique)} unique` }), ` (${mix.join(", ")})`,
+		);
+		if (unique > MAX_IPS) {
+			readout.dataset.tone = "warn";
+			readout.append(`. Only the first ${MAX_IPS} are looked up.`);
 		}
-		hideStatus();
-		scrollToLookupOutput();
-	} catch (err) {
-		showError(err.message);
-	} finally {
-		setBusy(false);
 	}
 }
 
-async function handleShareClick() {
-	if (!canShareLookup()) {
+function paintBackdrop() {
+	const text = input.value;
+	const { found } = state.draft;
+	if (text.length > MAX_HIGHLIGHT_CHARS || found.length > MAX_HIGHLIGHTS) {
+		backdrop.replaceChildren();
 		return;
 	}
+	// IPs from the last lookup keep their colour while the text is edited; only new IPs stay neutral.
+	const families = new Map(state.rows.map((row) => [row.ip, row.fam]));
+	const nodes = [];
+	let at = 0;
+	for (const { ip, start, end } of found) {
+		const fam = families.get(canonicalIP(ip));
+		nodes.push(text.slice(at, start), h("mark", { "data-fam": fam }, text.slice(start, end)));
+		at = end;
+	}
+	backdrop.replaceChildren(...nodes, text.slice(at), "\n");
+	syncBackdropScroll();
+}
 
-	let copied = false;
-	const shouldCreate = state.shareLookupBody !== state.lastLookupBody;
-	const shareBody = shouldCreate ? encodedShareBody(state.lastLookupInput) : "";
-	if (shouldCreate && byteLength(shareBody) > maxLookupBodyBytes()) {
-		showError(`Input is too large. Limit: ${formatBytes(maxLookupBodyBytes())}.`);
+// Only status messages reach screen readers; the readout changes on every keystroke.
+function setStatus(message, tone) {
+	state.status = { message, tone };
+	liveStatus.textContent = message;
+	renderComposer();
+}
+
+function clearStatus() {
+	state.status = null;
+	liveStatus.textContent = "";
+}
+
+function setBusy(busy) {
+	state.busy = busy;
+	document.body.toggleAttribute("data-busy", busy);
+	form.setAttribute("aria-busy", String(busy));
+	renderComposer();
+}
+
+function setDrawer(open, focus = open ? input : trigger) {
+	state.drawerOpen = open;
+	document.body.toggleAttribute("data-drawer", open);
+	scrim.hidden = !open;
+	trigger.setAttribute("aria-expanded", String(open));
+	if (document.body.dataset.phase === "results") {
+		focus.focus();
+	}
+}
+
+// ---------- Lookup and share requests ----------
+
+async function submitLookup() {
+	if (submitButton.disabled) {
 		return;
 	}
-
-	setSharing(true);
-	hideStatus();
+	const reqId = ++state.requestId;
+	const text = input.value;
+	const { body } = state.draft;
+	setBusy(true);
 	try {
-		if (shouldCreate) {
-			const created = await createShare(shareBody);
-			rememberShare(state.lastLookupBody, created.path);
+		const report = await request(form.action, {
+			method: "POST",
+			headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+			body,
+		});
+		if (state.requestId !== reqId) {
+			return;
 		}
-		await copySharePath(state.sharePath);
-		copied = true;
+		clearShareHash();
+		showLookup({ text, body, report, shared: false });
 	} catch (err) {
-		showError(err.message);
+		if (state.requestId !== reqId) {
+			return;
+		}
+		setStatus(err.message, "error");
 	} finally {
-		setSharing(false);
-		if (copied) {
-			showShareCopied();
+		if (state.requestId === reqId) {
+			setBusy(false);
 		}
 	}
 }
 
 async function loadSharedLookup(bearer) {
-	state.mode = "share";
-	clearLookupInput();
+	const reqId = ++state.requestId;
+	setStatus("Loading shared lookup…", "");
 	setBusy(true);
-	hideStatus();
 	try {
-		const shared = await resolveShare(bearer);
-		inputNode.value = shared.input;
-		const body = encodedLookupBody(inputNode.value);
-		if (byteLength(body) > maxLookupBodyBytes()) {
-			throw new Error(`Shared lookup is too large. Limit: ${formatBytes(maxLookupBodyBytes())}.`);
+		const shared = await request("/api/shares/resolve", jsonRequest({ bearer }));
+		if (state.requestId !== reqId) {
+			return;
 		}
-
-		const report = await lookup(body);
-		rememberLookup(shared.input, body, report);
-		rememberShare(body, sharePathForBearer(bearer));
-		state.sharedLookupInput = shared.input;
-		loadReport(report);
-		renderApp();
-		hideStatus();
-		scrollToLookupOutput();
+		input.value = shared.input;
+		updateDraft();
+		const { body } = state.draft;
+		const report = await request(form.action, {
+			method: "POST",
+			headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+			body,
+		});
+		if (state.requestId !== reqId) {
+			return;
+		}
+		state.share = { body, path: `/#s=${encodeURIComponent(bearer)}` };
+		showLookup({ text: shared.input, body, report, shared: true });
 	} catch (err) {
-		clearSharedHash();
-		showError(`Shared lookup unavailable. ${err.message}`);
-		renderSharedLookupError(err.message);
+		if (state.requestId !== reqId) {
+			return;
+		}
+		clearShareHash();
+		setStatus(`Shared lookup unavailable. ${err.message}`, "error");
+		if (document.body.dataset.phase === "results") {
+			setDrawer(true);
+		}
 	} finally {
-		setBusy(false);
+		if (state.requestId === reqId) {
+			setBusy(false);
+		}
 	}
 }
 
-async function loadClientIPReport() {
+async function loadClientIP() {
+	const node = $("[data-you]");
 	try {
-		const info = await clientIPLookup();
-		if (state.mode !== "client") {
-			return;
-		}
-
-		loadClientIPInfo(info);
-		renderClientIPReport();
+		const info = await request("/api/client-ip", { headers: { Accept: "application/json" } });
+		const row = toRow(info, 0);
+		fill(node,
+			h("div", { class: "you-ip" },
+				h("span", { class: "mono", text: row.ip }), copyButton(row.ip, "Copy IP")),
+			h("p", { class: "insp-meta", text: `${row.family} · ${row.kind}` }),
+			flagsSection(row),
+			locationSection(row, false),
+			networkSection(row, false),
+		);
 	} catch (err) {
-		if (state.mode !== "client") {
-			return;
-		}
-		renderClientIPError(err.message);
+		node.replaceChildren(h("p", { class: "muted", text: `Unavailable. ${err.message}` }));
 	}
 }
 
-function handleHashChange() {
-	const bearer = sharedBearerFromHash();
-	if (!bearer) {
-		return;
-	}
-	renderInitialState("Loading shared lookup...");
-	loadSharedLookup(bearer);
-}
-
-function handleControlsChange(event) {
-	const filterValue = event.target.dataset.filterValue;
-	if (filterValue !== undefined) {
-		toggleFilterValue(
-			event.target.dataset.filterKey,
-			filterValue,
-			event.target.checked,
-		);
-		return;
-	}
-
-	const flagValue = event.target.dataset.flagFilter;
-	if (flagValue !== undefined) {
-		toggleFlagFilter(flagValue, event.target.checked);
-		return;
-	}
-
-	if (event.target.dataset.sanctionsFilter !== undefined) {
-		toggleSanctionsFilter(event.target.checked);
-	}
-}
-
-function handleControlsClick(event) {
-	const clearFiltersButton = event.target.closest("[data-clear-filters]");
-	if (clearFiltersButton) {
-		clearFilters();
-		return;
-	}
-
-	const clearFilterButton = event.target.closest("[data-clear-filter]");
-	if (clearFilterButton) {
-		clearFilter(clearFilterButton.dataset.clearFilter);
-		return;
-	}
-
-	const clearFilterValueButton = event.target.closest("[data-clear-filter-value]");
-	if (clearFilterValueButton) {
-		clearFilterValue(
-			clearFilterValueButton.dataset.clearFilterValue,
-			clearFilterValueButton.dataset.value,
-		);
-		return;
-	}
-
-	const clearFlagValueButton = event.target.closest("[data-clear-flag-value]");
-	if (clearFlagValueButton) {
-		clearFlagValue(clearFlagValueButton.dataset.clearFlagValue);
-		return;
-	}
-
-	const filterButton = event.target.closest("[data-filter-menu]");
-	if (filterButton) {
-		const key = filterButton.dataset.filterMenu;
-		// A mouse opens the menu on hover, so its click must not close it again.
-		if (event.pointerType !== "mouse" || state.openFilterKey !== key) {
-			toggleFilterMenu(key);
-		}
-		return;
-	}
-}
-
-function handleControlsPointerOver(event) {
-	const shell = event.target.closest("[data-menu-shell]");
-	if (event.pointerType !== "mouse" || !shell) {
-		return;
-	}
-	clearTimeout(state.filterMenuCloseTimer);
-	if (state.openFilterKey !== shell.dataset.menuShell) {
-		setOpenFilterMenu(shell.dataset.menuShell);
-	}
-}
-
-// The delay lets the pointer cross the gap between a filter button and its menu.
-function handleControlsPointerOut(event) {
-	const shell = event.target.closest("[data-menu-shell]");
-	if (event.pointerType !== "mouse" || !shell || shell.contains(event.relatedTarget)) {
-		return;
-	}
-	state.filterMenuCloseTimer = setTimeout(() => setOpenFilterMenu(null), FILTER_MENU_CLOSE_DELAY_MS);
-}
-
-function handleDocumentClick(event) {
-	if (!state.openFilterKey || event.target.closest("[data-menu-shell]")) {
-		return;
-	}
-	setOpenFilterMenu(null);
-}
-
-function handleResultsClick(event) {
-	const shareButton = event.target.closest("[data-share-button]");
-	if (shareButton) {
-		void handleShareClick();
-		return;
-	}
-
-	const tableModeButton = event.target.closest("[data-table-mode-button]");
-	if (tableModeButton) {
-		toggleTableMode();
-		return;
-	}
-
-	const sortButton = event.target.closest("[data-sort-key]");
-	if (sortButton) {
-		cycleSort(sortButton.dataset.sortKey);
-		return;
-	}
-
-	if (state.tableMode === TABLE_MODE.copy) {
-		const copyCell = event.target.closest("td[data-copy-value]");
-		if (copyCell) {
-			void copyCellValue(copyCell);
-		}
-		return;
-	}
-
-	const row = event.target.closest("[data-expand-row]");
-	if (row && isResultRowToggleTarget(event.target, row)) {
-		toggleExpandedRow(Number(row.dataset.expandRow));
-	}
-}
-
-function handleScrollToLookupClick() {
-	form.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-}
-
-function isResultRowToggleTarget(target, row) {
-	if (target.closest("[data-row-content]")) {
-		return false;
-	}
-
-	const cell = target.closest("td");
-	return cell?.parentElement === row;
-}
-
-function encodedLookupBody(input) {
-	return new URLSearchParams({ input: lookupIPs(input) }).toString();
-}
-
-function clearLookupInput() {
-	inputNode.value = "";
-}
-
-function encodedShareBody(input) {
-	return JSON.stringify({ input: lookupIPs(input) });
-}
-
-// Every input event needs the IPs several times, and extracting them from a large paste is slow.
-function lookupIPs(input) {
-	if (input !== state.extractedInput) {
-		state.extractedInput = input;
-		state.extractedIPs = extractIPs(input).join("\n");
-	}
-	return state.extractedIPs;
-}
-
-function matchesLastLookup(input, body) {
-	return input === state.lastLookupInput && body === state.lastLookupBody;
-}
-
-function rememberLookup(input, body, report) {
-	state.lastLookupInput = input;
-	state.lastLookupBody = body;
-	state.lastLookupReport = report;
-}
-
-function rememberShare(body, path) {
-	state.shareLookupBody = body;
-	state.sharePath = path;
-}
-
-function byteLength(value) {
-	return textEncoder.encode(value).length;
-}
-
-function maxLookupBodyBytes() {
-	return Number(form.dataset.maxBodyBytes);
-}
-
-async function lookup(body) {
-	const response = await fetch(form.action, {
-		method: "POST",
-		headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-		body,
-	});
-
-	if (!response.ok) {
-		throw new Error(await responseErrorMessage(response));
-	}
-
-	return response.json();
-}
-
-async function createShare(body) {
-	const response = await fetch("/api/shares", {
+function jsonRequest(payload) {
+	return {
 		method: "POST",
 		headers: { "Content-Type": "application/json", Accept: "application/json" },
-		body,
-	});
-
-	if (!response.ok) {
-		throw new Error(await responseErrorMessage(response));
-	}
-
-	return response.json();
+		body: JSON.stringify(payload),
+	};
 }
 
-async function resolveShare(bearer) {
-	const response = await fetch("/api/shares/resolve", {
-		method: "POST",
-		headers: { "Content-Type": "application/json", Accept: "application/json" },
-		body: JSON.stringify({ bearer }),
-	});
-
+async function request(url, options) {
+	const response = await fetch(url, options);
 	if (!response.ok) {
 		throw new Error(await responseErrorMessage(response));
 	}
-
-	return response.json();
-}
-
-async function clientIPLookup() {
-	const response = await fetch("/api/client-ip", {
-		headers: { Accept: "application/json" },
-	});
-
-	if (!response.ok) {
-		throw new Error(await responseErrorMessage(response));
-	}
-
 	return response.json();
 }
 
 async function responseErrorMessage(response) {
+	if (response.status === 429) {
+		return "Too many requests. Try again in a few minutes.";
+	}
 	const fallback = `Request failed with status ${response.status}.`;
 	if (!response.headers.get("Content-Type")?.includes("application/json")) {
 		return fallback;
 	}
-
 	const data = await response.json();
 	return data.error || fallback;
 }
 
-function loadReport(report) {
-	state.report = report;
-	state.rows = normalizeReport(report);
-	resetResultInteractionState();
-}
-
-function loadClientIPInfo(info) {
-	state.report = null;
-	state.rows = [normalizeIPInfo(info, 0)];
-	resetResultInteractionState();
-}
-
-function resetResultInteractionState() {
-	state.sort = null;
-	state.filters = new Map();
-	state.flagFilters = new Set();
-	state.expandedRows = new Set();
-	state.openFilterKey = null;
-	clearCellCopyMessage();
-}
-
-function readTableModeCookie() {
-	const cookie = document.cookie
-		.split("; ")
-		.find((item) => item.startsWith(`${TABLE_MODE_COOKIE}=`));
-	const mode = cookie?.slice(TABLE_MODE_COOKIE.length + 1);
-	return isTableMode(mode) ? mode : TABLE_MODE.details;
-}
-
-function writeTableModeCookie(mode) {
-	const maxAge = 60 * 60 * 24 * 365;
-	document.cookie = `${TABLE_MODE_COOKIE}=${mode}; Max-Age=${maxAge}; Path=/; SameSite=Lax`;
-}
-
-function isTableMode(mode) {
-	return Object.values(TABLE_MODE).includes(mode);
-}
-
-function normalizeReport(report) {
-	return report.entries.map((entry, index) => normalizeReportEntry(entry, index));
-}
-
-function normalizeReportEntry(entry, index) {
-	const row = normalizeIPInfo(entry, index);
-	row.occurrences = entry.occurrences;
-	return row;
-}
-
-function normalizeIPInfo(info, index) {
-	const flags = info.flags || [];
-	return {
-		index,
-		entry: info,
-		ip: info.ip,
-		ipSortKey: parseIPSortKey(info.ip),
-		family: info.isIpv6 ? "IPv6" : "IPv4",
-		kind: value(info.kind),
-		country: value(info.geo?.country),
-		countryIso: value(info.geo?.countryIso),
-		region: value(info.geo?.region),
-		city: value(info.geo?.city),
-		asn: asnLabel(info.asn),
-		asnNumber: info.asn?.number || 0,
-		organization: value(info.asn?.organization),
-		flags,
-		flagSet: new Set(flags),
-	};
-}
-
-function asnLabel(asn) {
-	if (!asn?.number) {
-		return "";
-	}
-	return `AS${asn.number}`;
-}
-
-function value(raw) {
-	return raw || "";
-}
-
-function parseIPSortKey(ip) {
-	if (ip.includes(":")) {
-		return { family: 6, value: parseIPv6(ip) };
-	}
-	return { family: 4, value: parseIPv4(ip) };
-}
-
-function parseIPv4(ip) {
-	return ip.split(".").reduce((value, octet) => {
-		return (value << 8n) + BigInt(Number(octet));
-	}, 0n);
-}
-
-function parseIPv6(ip) {
-	const [head, tail = ""] = ip.split("::");
-	const headParts = parseIPv6Part(head);
-	const tailParts = parseIPv6Part(tail);
-	const missingParts = 8 - headParts.length - tailParts.length;
-	const parts = headParts.concat(Array(missingParts).fill(0), tailParts);
-
-	return parts.reduce((value, part) => {
-		return (value << 16n) + BigInt(part);
-	}, 0n);
-}
-
-function parseIPv6Part(part) {
-	if (!part) {
-		return [];
-	}
-
-	const pieces = part.split(":");
-	const last = pieces[pieces.length - 1];
-	if (!last.includes(".")) {
-		return pieces.map((piece) => Number.parseInt(piece, 16));
-	}
-
-	return pieces.slice(0, -1).map((piece) => Number.parseInt(piece, 16))
-		.concat(parseIPv4Hextets(last));
-}
-
-function parseIPv4Hextets(ip) {
-	const value = parseIPv4(ip);
-	return [
-		Number((value >> 16n) & 0xffffn),
-		Number(value & 0xffffn),
-	];
-}
-
-function renderInitialState(title = "Loading your IP information...") {
-	hideStatus();
-	controlsNode.hidden = true;
-	resultsNode.className = "results-min-height";
-	resultsNode.replaceChildren(emptyState(title, "", "quiet"));
-	updateScrollToLookupButton();
-}
-
-function renderSharedLookupError(message) {
-	controlsNode.replaceChildren();
-	controlsNode.hidden = true;
-	resultsNode.className = "results-min-height";
-	resultsNode.replaceChildren(emptyState(
-		"Shared lookup unavailable",
-		`${message} Paste IPs to start a new lookup.`,
-	));
-	updateScrollToLookupButton();
-}
-
-function renderClientIPReport() {
-	controlsNode.replaceChildren();
-	controlsNode.hidden = true;
-	resultsNode.replaceChildren();
-	resultsNode.className = "results-min-height";
-	updateScrollToLookupButton();
-
-	const row = state.rows[0];
-	if (!row) {
-		resultsNode.appendChild(emptyState(
-			"Your IP information is unavailable",
-			"The server could not detect a valid IP address for this request.",
-		));
-		return;
-	}
-
-	resultsNode.appendChild(renderClientIPCard(row));
-}
-
-function renderClientIPError(message) {
-	controlsNode.replaceChildren();
-	controlsNode.hidden = true;
-	resultsNode.className = "results-min-height";
-	resultsNode.replaceChildren(emptyState(
-		"Your IP information is unavailable",
-		`${message} Bulk lookup is still available.`,
-	));
-	updateScrollToLookupButton();
-}
-
-function renderClientIPCard(row) {
-	const card = document.createElement("article");
-	card.className = "client-ip-card";
-	card.appendChild(renderClientIPHeader(row));
-
-	const details = renderClientIPDetails(row);
-	if (details) {
-		card.appendChild(details);
-	}
-	return card;
-}
-
-function renderClientIPHeader(row) {
-	const header = document.createElement("header");
-	header.className = "client-ip-header";
-
-	const copy = document.createElement("div");
-	copy.className = "client-ip-copy";
-
-	const label = document.createElement("p");
-	label.className = "client-ip-label";
-	label.textContent = "Your IP address";
-
-	const address = document.createElement("h2");
-	address.className = "client-ip-address";
-	address.textContent = row.ip;
-
-	const line = document.createElement("div");
-	line.className = "client-ip-main-line";
-	line.appendChild(address);
-
-	const flags = renderClientIPFlags(row.flags);
-	if (flags) {
-		line.appendChild(flags);
-	}
-	if (row.kind !== IP_KIND.routable) {
-		line.appendChild(renderClientIPKind(row.kind));
-	}
-
-	copy.append(label, line, renderClientIPMeta(row));
-	header.appendChild(copy);
-	return header;
-}
-
-function renderClientIPMeta(row) {
-	const meta = document.createElement("p");
-	meta.className = "client-ip-meta";
-	meta.textContent = row.family;
-	return meta;
-}
-
-function renderClientIPKind(kind) {
-	const wrapper = document.createElement("div");
-	wrapper.className = "client-ip-kind";
-	wrapper.appendChild(kindBadge(kind));
-	return wrapper;
-}
-
-function renderClientIPFlags(flags) {
-	if (flags.length === 0) {
-		return null;
-	}
-
-	const wrapper = document.createElement("div");
-	wrapper.className = "client-ip-flags";
-
-	const list = document.createElement("div");
-	list.className = "flag-list";
-	for (const flag of flags) {
-		list.appendChild(flagBadge(flag));
-	}
-
-	wrapper.appendChild(list);
-	return wrapper;
-}
-
-function renderClientIPDetails(row) {
-	const groups = clientIPGroups(row);
-	if (groups.length === 0) {
-		return null;
-	}
-
-	const details = document.createElement("div");
-	details.className = "client-ip-details";
-
-	const grid = document.createElement("div");
-	grid.className = "client-ip-section-grid";
-	for (const group of groups) {
-		grid.appendChild(renderDetailGroup(group));
-	}
-	details.appendChild(grid);
-	return details;
-}
-
-function clientIPGroups(row) {
-	const entry = row.entry;
-	const groups = [];
-	const nonRoutableGroup = clientIPNonRoutableGroup(row);
-	if (nonRoutableGroup) {
-		groups.push(nonRoutableGroup);
-	}
-
-	if (hasLocationDetail(row)) {
-		groups.push(detailGroup("Location", [
-			detailPair("Country", countryDetail(row)),
-			detailPair("Region", valueOrDash(row.region)),
-			detailPair("City", valueOrDash(row.city)),
-			detailPair("Timezone", entry.geo?.timezone),
-			detailPair("Coordinates", coordinates(entry.geo)),
-		]));
-	}
-
-	groups.push(detailGroup("Network", [
-		detailPair("ASN", row.asn),
-		detailPair("Organization", row.organization),
-		detailPair("Domain", entry.asn?.domain),
-		detailPair("Registry handle", entry.asn?.registryHandle),
-		detailPair("ASN country", entry.asn?.country),
-		detailPair("Category", entry.asn?.category),
-		detailPair("Network role", entry.asn?.networkRole),
-		detailPair("Network prefix", entry.asn?.network?.prefix),
-		detailPair("Network range", networkRange(entry.asn?.network)),
-	]));
-
-	groups.push(detailGroup("Signals", providerSignalPairs(row)));
-	return groups.filter((group) => group.pairs.length > 0);
-}
-
-function clientIPNonRoutableGroup(row) {
-	const entry = row.entry;
-	if (row.kind === IP_KIND.routable) {
-		return null;
-	}
-	if (entry.specialUse) {
-		return detailGroup("Special use", [
-			detailPair("Name", entry.specialUse.name),
-			detailPair("RFC", entry.specialUse.rfc),
-		]);
-	}
-	return detailGroup("Routing", [detailPair("Status", nonRoutableText(row))]);
-}
-
-function renderApp() {
-	const filteredRows = filterRows(state.rows);
-	const visibleRows = sortRows(filteredRows, state.sort);
-	const scrollTop = window.scrollY;
-	renderControls(state.rows);
-	renderResults(visibleRows, filteredRows.length);
-	keepScrollPosition(scrollTop);
-}
-
-// Filtering can make the page shorter than the current scroll position, and the browser would then
-// scroll up and move the filters away from the pointer. Padding the results keeps the page in place.
-function keepScrollPosition(scrollTop) {
-	resultsNode.style.minHeight = "";
-	const missingHeight = scrollTop + window.innerHeight - document.documentElement.scrollHeight;
-	if (missingHeight > 0) {
-		resultsNode.style.minHeight = `${resultsNode.offsetHeight + missingHeight}px`;
-		window.scrollTo(0, scrollTop);
-	}
-}
-
-function plural(count, singular) {
-	return count === 1 ? singular : `${singular}s`;
-}
-
-function renderControls(rows) {
-	controlsNode.replaceChildren();
-	controlsNode.hidden = true;
-
-	if (rows.length === 0) {
-		return;
-	}
-
-	const filters = document.createElement("div");
-	filters.className = "filter-list";
-	filters.appendChild(renderSanctionsFilterToggle(isSanctionsFilterSelected()));
-
-	for (const group of FILTER_GROUPS) {
-		const options = filterOptions(rows, group.key);
-		const selectedCount = state.filters.get(group.key)?.size || 0;
-		if (options.length > 1 || selectedCount > 0) {
-			filters.appendChild(renderFilterGroup(group, options));
-		}
-	}
-
-	const flags = flagOptions(rows);
-	if (hasUsefulFlagFilterOptions(rows) || state.flagFilters.size > 0) {
-		filters.appendChild(renderFlagFilterGroup(flags));
-	}
-
-	const activeFilters = renderActiveFilters();
-
-	if (filters.children.length === 0 && !activeFilters) {
-		state.openFilterKey = null;
-		return;
-	}
-
-	controlsNode.hidden = false;
-	controlsNode.className = "controls-panel";
-	controlsNode.appendChild(renderFilterHeader());
-
-	if (filters.children.length > 0) {
-		controlsNode.appendChild(filters);
-	}
-
-	if (activeFilters) {
-		controlsNode.appendChild(activeFilters);
-	}
-}
-
-function hasUsefulFlagFilterOptions(rows) {
-	const flagSets = new Set();
-	for (const row of rows) {
-		if (!rowMatchesFiltersExcept(row, FLAG_FILTER_KEY)) {
-			continue;
-		}
-		flagSets.add(flagSetKey(row));
-		if (flagSets.size > 1) {
-			return true;
-		}
-	}
-	return false;
-}
-
-function flagSetKey(row) {
-	return JSON.stringify(Array.from(row.flagSet).sort());
-}
-
-function renderFilterHeader() {
-	const wrapper = document.createElement("div");
-	wrapper.className = "filter-header";
-
-	const heading = document.createElement("h2");
-	heading.className = "section-heading";
-	heading.textContent = "Filters";
-
-	const activeFilters = activeFilterCount();
-	const clearButton = document.createElement("button");
-	clearButton.type = "button";
-	clearButton.className = "button-ghost";
-	clearButton.textContent = `Clear filters${activeFilters ? ` (${activeFilters})` : ""}`;
-	clearButton.dataset.clearFilters = "true";
-	clearButton.disabled = activeFilters === 0;
-
-	wrapper.append(heading, clearButton);
-	return wrapper;
-}
-
-function renderActiveFilters() {
-	const chips = activeFilterChips();
-	if (chips.length === 0) {
-		return null;
-	}
-
-	const wrapper = document.createElement("div");
-	wrapper.className = "active-filters-panel";
-
-	const list = document.createElement("div");
-	list.className = "active-filters-list";
-	for (const chip of chips) {
-		list.appendChild(chip);
-	}
-	wrapper.appendChild(list);
-	return wrapper;
-}
-
-function activeFilterChips() {
-	const chips = [];
-	for (const group of FILTER_GROUPS) {
-		const values = state.filters.get(group.key);
-		if (!values) {
-			continue;
-		}
-		for (const value of values) {
-			chips.push(activeFilterChip(group.label, value, group.key));
-		}
-	}
-
-	for (const flag of state.flagFilters) {
-		chips.push(activeFlagChip(flag));
-	}
-	return chips;
-}
-
-function activeFilterChip(label, value, key) {
-	const valueLabel = filterOptionLabel(value, label);
-	const text = `${label}: ${valueLabel}`;
-	const chip = chipShell(label, valueLabel);
-	chip.appendChild(chipClearButton("data-clear-filter-value", key, value, `Remove ${text}`));
-	return chip;
-}
-
-function activeFlagChip(flag) {
-	const valueLabel = filterOptionLabel(flag, "Flags");
-	const text = `Flags: ${valueLabel}`;
-	const chip = chipShell("Flags", valueLabel);
-	chip.appendChild(chipClearButton("data-clear-flag-value", flag, undefined, `Remove ${text}`));
-	return chip;
-}
-
-function chipShell(label, valueLabel) {
-	const chip = document.createElement("span");
-	chip.className = "filter-chip";
-
-	const labelSpan = document.createElement("span");
-	labelSpan.textContent = `${label}:`;
-
-	const valueSpan = document.createElement("span");
-	valueSpan.className = "filter-chip-value";
-	valueSpan.textContent = valueLabel;
-
-	chip.append(labelSpan, valueSpan);
-	return chip;
-}
-
-function chipClearButton(attr, key, value, ariaLabel = "Remove filter") {
-	const button = document.createElement("button");
-	button.type = "button";
-	button.className = "filter-chip-clear";
-	button.setAttribute("aria-label", ariaLabel);
-	button.textContent = "×";
-	button.setAttribute(attr, key);
-	if (value !== undefined) {
-		button.dataset.value = value;
-	}
-	return button;
-}
-
-function renderFilterGroup(group, options) {
-	const shell = filterShell(group.key);
-	const selectedCount = state.filters.get(group.key)?.size || 0;
-	shell.appendChild(filterTrigger(group.key, group.label, selectedCount));
-
-	const list = document.createElement("div");
-	list.className = "filter-menu";
-	list.hidden = state.openFilterKey !== group.key;
-	for (const item of options) {
-		list.appendChild(renderFilterCheckbox(group.key, item, group.label));
-	}
-
-	shell.appendChild(list);
-	return shell;
-}
-
-function filterShell(key) {
-	const shell = document.createElement("div");
-	shell.className = "menu-shell";
-	shell.dataset.menuShell = key;
-	return shell;
-}
-
-function filterTrigger(key, label, selectedCount) {
-	const wrapper = document.createElement("div");
-	wrapper.className = "filter-trigger";
-	wrapper.dataset.selected = String(selectedCount > 0);
-	wrapper.appendChild(filterButton(key, filterTriggerLabel(label, selectedCount), selectedCount));
-	if (selectedCount > 0) {
-		wrapper.appendChild(filterClearButton(key));
-	}
-	return wrapper;
-}
-
-function filterButton(key, label, selectedCount) {
-	const button = document.createElement("button");
-	button.type = "button";
-	button.className = "filter-button";
-	button.dataset.filterMenu = key;
-	button.textContent = label;
-	button.setAttribute("aria-expanded", String(state.openFilterKey === key));
-	if (selectedCount > 0) {
-		button.dataset.hasClear = "true";
-	}
-	return button;
-}
-
-function filterTriggerLabel(label, selectedCount) {
-	return selectedCount === 0 ? label : `${label} (${selectedCount})`;
-}
-
-function filterClearButton(key) {
-	const button = document.createElement("button");
-	button.type = "button";
-	button.className = "filter-clear";
-	button.dataset.clearFilter = key;
-	button.setAttribute("aria-label", "Clear filter");
-	button.textContent = "×";
-	return button;
-}
-
-function renderFilterCheckbox(key, item, groupLabel) {
-	const checkbox = filterCheckbox(state.filters.get(key)?.has(item.value) || false);
-	checkbox.dataset.filterKey = key;
-	checkbox.dataset.filterValue = item.value;
-	return filterOption(item, groupLabel, checkbox);
-}
-
-function renderFlagCheckbox(item) {
-	const checkbox = filterCheckbox(state.flagFilters.has(item.value));
-	checkbox.dataset.flagFilter = item.value;
-	return filterOption(item, "Flags", checkbox);
-}
-
-function filterCheckbox(checked) {
-	const checkbox = document.createElement("input");
-	checkbox.type = "checkbox";
-	checkbox.className = "filter-checkbox";
-	checkbox.checked = checked;
-	return checkbox;
-}
-
-function filterOption(item, groupLabel, checkbox) {
-	const label = document.createElement("label");
-	label.className = "filter-option";
-
-	const left = document.createElement("span");
-	left.className = "filter-option-left";
-
-	const text = document.createElement("span");
-	text.className = "filter-option-label";
-	text.textContent = filterOptionLabel(item.value, groupLabel);
-	if (item.value === "") {
-		text.dataset.empty = "true";
-	}
-
-	const count = document.createElement("span");
-	count.className = "filter-option-count";
-	count.textContent = item.count.toLocaleString();
-
-	left.append(checkbox, text);
-	label.append(left, count);
-	return label;
-}
-
-function renderFlagFilterGroup(flags) {
-	const shell = filterShell(FLAG_FILTER_KEY);
-	shell.appendChild(filterTrigger(FLAG_FILTER_KEY, "Flags", state.flagFilters.size));
-
-	const list = document.createElement("div");
-	list.className = "filter-menu";
-	list.hidden = state.openFilterKey !== FLAG_FILTER_KEY;
-	for (const item of flags) {
-		list.appendChild(renderFlagCheckbox(item));
-	}
-	shell.appendChild(list);
-	return shell;
-}
-
-function renderSanctionsFilterToggle(selected) {
-	const label = document.createElement("label");
-	label.className = "filter-trigger filter-toggle";
-	label.dataset.selected = String(selected);
-
-	const checkbox = filterCheckbox(selected);
-	checkbox.dataset.sanctionsFilter = "true";
-
-	const text = document.createElement("span");
-	text.textContent = "Sanctioned only";
-
-	label.append(checkbox, text);
-	return label;
-}
-
-function isSanctionsFilterSelected() {
-	return SANCTIONS_FLAGS.every((flag) => state.flagFilters.has(flag));
-}
-
-function renderResults(rows, visibleCount) {
-	resultsNode.replaceChildren();
-	resultsNode.className = "results-min-height";
-
-	if (state.rows.length === 0) {
-		resultsNode.appendChild(emptyState(
-			"No IP addresses found",
-			"No IPv4 or IPv6 addresses were found in the submitted text.",
-		));
-		updateScrollToLookupButton();
-		return;
-	}
-
-	const wrapper = document.createElement("div");
-	wrapper.className = "results-wrapper";
-	wrapper.appendChild(renderResultsHeader(visibleCount));
-
-	if (visibleCount === 0) {
-		wrapper.appendChild(resultsEmptyMessage(
-			"No rows match current filters",
-			"Clear filters or choose different values to show results again.",
-		));
-		resultsNode.appendChild(wrapper);
-		updateScrollToLookupButton();
-		return;
-	}
-
-	const table = document.createElement("table");
-	table.className = "results-table";
-	table.dataset.tableMode = state.tableMode;
-	table.append(
-		renderTableColgroup(),
-		renderTableHead(),
-		renderTableBody(rows),
-	);
-
-	wrapper.appendChild(table);
-	resultsNode.appendChild(wrapper);
-	updateScrollToLookupButton();
-}
-
-function renderResultsHeader(visibleCount) {
-	const header = document.createElement("div");
-	header.className = "results-header";
-	header.append(renderResultsStats(visibleCount), renderResultsActions());
-	return header;
-}
-
-function renderResultsActions() {
-	const actions = document.createElement("div");
-	actions.className = "results-actions";
-	actions.append(renderTableModeControl(), renderShareControl());
-	return actions;
-}
-
-function renderTableModeControl() {
-	const shell = document.createElement("div");
-	shell.className = "table-mode-shell";
-	shell.append(renderTableModeButton(), renderTableModeTooltip());
-	return shell;
-}
-
-function renderTableModeButton() {
-	const button = document.createElement("button");
-	button.type = "button";
-	button.className = "table-mode-button";
-	button.dataset.tableModeButton = "true";
-	button.dataset.tableMode = state.tableMode;
-	button.textContent = `Mode: ${tableModeLabel(state.tableMode)}`;
-	const nextLabel = tableModeLabel(nextTableMode());
-	button.setAttribute("aria-label", `Switch table to ${nextLabel} mode`);
-	button.setAttribute("aria-describedby", "table-mode-help");
-	return button;
-}
-
-function renderTableModeTooltip() {
-	const tooltip = document.createElement("div");
-	tooltip.id = "table-mode-help";
-	tooltip.className = "table-mode-tooltip";
-	tooltip.setAttribute("role", "tooltip");
-	tooltip.append(
-		tableModeTooltipLine("Row details", "Click a row to show extended information."),
-		tableModeTooltipLine("Copy cells", "Click a table cell to copy its visible value."),
-	);
-	return tooltip;
-}
-
-function tableModeTooltipLine(label, text) {
-	const line = document.createElement("p");
-	line.textContent = `${label}: ${text}`;
-	return line;
-}
-
-function renderShareControl() {
-	const shell = document.createElement("div");
-	shell.className = "share-shell";
-	shell.append(renderShareButton(), renderShareTooltip());
-	return shell;
-}
-
-function renderShareTooltip() {
-	const tooltip = document.createElement("div");
-	tooltip.id = "share-lookup-help";
-	tooltip.className = "share-tooltip";
-	tooltip.setAttribute("role", "tooltip");
-	tooltip.textContent = [
-		"Copy a link to the current lookup.",
-		"Links expire after 7 days without visits.",
-	].join(" ");
-	return tooltip;
-}
-
-function renderShareButton() {
-	const button = document.createElement("button");
-	button.type = "button";
-	button.className = "button-ghost results-share-button";
-	button.dataset.shareButton = "true";
-	button.setAttribute("aria-describedby", "share-lookup-help");
-	updateShareButton(button);
-	return button;
-}
-
-function renderResultsStats(visibleCount) {
-	const stats = state.report.stats;
-	const list = document.createElement("dl");
-	list.className = "results-stats";
-	list.append(
-		resultStat("Parsed", stats.total.toLocaleString()),
-		resultStat("Unique", stats.unique.toLocaleString()),
-	);
-
-	const skipped = stats.unique - stats.reported;
-	if (skipped > 0) {
-		list.appendChild(resultStat("Skipped", skipped.toLocaleString()));
-	}
-	list.appendChild(resultStat("Showing", showingStatValue(visibleCount)));
-	return list;
-}
-
-function renderScrollToLookupButton() {
-	const button = document.createElement("button");
-	button.type = "button";
-	button.className = "scroll-to-lookup-button";
-	button.hidden = true;
-	button.textContent = "Back to top";
-	button.setAttribute("aria-label", "Back to top");
-	return button;
-}
-
-function renderSanctionsNotice() {
-	const notice = document.createElement("aside");
-	notice.className = "notice-toast";
-	notice.setAttribute("aria-labelledby", "sanctions-notice-title");
-	const dismiss = () => {
-		writeSanctionsNoticeCookie();
-		notice.remove();
-	};
-
-	const header = document.createElement("div");
-	header.className = "notice-toast-header";
-
-	const title = document.createElement("h2");
-	title.id = "sanctions-notice-title";
-	title.className = "notice-toast-title";
-	title.textContent = "Sanctions flags in results";
-
-	const closeButton = document.createElement("button");
-	closeButton.type = "button";
-	closeButton.className = "notice-toast-close";
-	closeButton.setAttribute("aria-label", "Dismiss");
-	closeButton.textContent = "×";
-	closeButton.addEventListener("click", dismiss);
-	header.append(title, closeButton);
-
-	const intro = document.createElement("p");
-	intro.textContent = "Lookup results now mark IPs located in regions under US sanctions.";
-
-	const flags = document.createElement("dl");
-	flags.className = "notice-flag-list";
-	for (const [flag, description] of SANCTIONS_NOTICE_FLAGS) {
-		const term = document.createElement("dt");
-		const badge = document.createElement("span");
-		badge.className = "flag-badge";
-		badge.textContent = flag;
-		term.appendChild(badge);
-
-		const definition = document.createElement("dd");
-		definition.textContent = description;
-		flags.append(term, definition);
-	}
-
-	const hint = document.createElement("p");
-	hint.className = "notice-toast-hint";
-	const filterName = document.createElement("span");
-	filterName.className = "notice-filter-name";
-	filterName.textContent = "Sanctioned only";
-	hint.append("After a lookup, check ", filterName, " in Filters to show only these IPs.");
-
-	const confirmButton = document.createElement("button");
-	confirmButton.type = "button";
-	confirmButton.className = "button-primary notice-toast-confirm";
-	confirmButton.textContent = "Got it";
-	confirmButton.addEventListener("click", dismiss);
-
-	notice.append(header, intro, flags, hint, confirmButton);
-	return notice;
-}
-
-function hasSanctionsNoticeCookie() {
-	return document.cookie.split("; ").some((item) => item.startsWith(`${SANCTIONS_NOTICE_COOKIE}=`));
-}
-
-function writeSanctionsNoticeCookie() {
-	const maxAge = 60 * 60 * 24 * 30;
-	document.cookie = `${SANCTIONS_NOTICE_COOKIE}=1; Max-Age=${maxAge}; Path=/; SameSite=Lax`;
-}
-
-function resultStat(label, value) {
-	const item = document.createElement("div");
-	item.className = "results-stat";
-
-	const dt = document.createElement("dt");
-	dt.className = "results-stat-label";
-	dt.textContent = label;
-
-	const dd = document.createElement("dd");
-	dd.className = "results-stat-value";
-	dd.textContent = value;
-
-	item.append(dt, dd);
-	return item;
-}
-
-function showingStatValue(visibleCount) {
-	const reported = state.report.stats.reported;
-	if (activeFilterCount() > 0) {
-		return `${visibleCount.toLocaleString()} / ${reported.toLocaleString()}`;
-	}
-	return visibleCount.toLocaleString();
-}
-
-function resultsEmptyMessage(title, message) {
-	const wrapper = document.createElement("div");
-	wrapper.className = "results-empty";
-
-	const heading = document.createElement("h3");
-	heading.className = "results-empty-title";
-	heading.textContent = title;
-
-	const p = document.createElement("p");
-	p.className = "results-empty-message";
-	p.textContent = message;
-
-	wrapper.append(heading, p);
-	return wrapper;
-}
-
-function renderTableColgroup() {
-	const colgroup = document.createElement("colgroup");
-	for (const column of TABLE_COLUMNS) {
-		const col = document.createElement("col");
-		col.className = `results-column-${column.key}`;
-		colgroup.appendChild(col);
-	}
-	return colgroup;
-}
-
-function renderTableHead() {
-	const head = document.createElement("thead");
-	head.className = "results-head";
-
-	const tr = document.createElement("tr");
-	for (const column of TABLE_COLUMNS) {
-		const th = document.createElement("th");
-		th.scope = "col";
-		th.className = "results-heading-cell";
-		th.setAttribute("aria-sort", ariaSortValue(column.key));
-		th.appendChild(sortHeaderButton(column));
-		tr.appendChild(th);
-	}
-
-	head.appendChild(tr);
-	return head;
-}
-
-function sortHeaderButton(column) {
-	const button = document.createElement("button");
-	button.type = "button";
-	button.className = "sort-header-button";
-	button.dataset.sortKey = column.key;
-	button.dataset.active = String(state.sort?.key === column.key);
-	button.textContent = `${column.label}${sortIndicator(column.key)}`;
-	return button;
-}
-
-function ariaSortValue(key) {
-	if (!state.sort || state.sort.key !== key) {
-		return "none";
-	}
-	return state.sort.direction === SORT_DIRECTION.asc ? "ascending" : "descending";
-}
-
-function renderTableBody(rows) {
-	const body = document.createElement("tbody");
-	body.className = "results-body";
-
-	for (const row of rows) {
-		body.appendChild(renderSummaryRow(row));
-		if (canExpandRow(row) && state.expandedRows.has(row.index)) {
-			body.appendChild(renderDetailRow(row));
-		}
-	}
-
-	return body;
-}
-
-function renderSummaryRow(row) {
-	const tr = document.createElement("tr");
-	tr.className = "result-row";
-	if (canExpandRow(row)) {
-		const expanded = state.expandedRows.has(row.index);
-		tr.dataset.expandRow = String(row.index);
-		tr.dataset.expanded = String(expanded);
-		tr.setAttribute("aria-expanded", String(expanded));
-	}
-	tr.append(renderIpCell(row), occurrenceCell(row.occurrences));
-
-	if (row.kind === IP_KIND.routable) {
-		tr.append(
-			countryCell(row),
-			valueCell(row.region),
-			valueCell(row.city),
-			valueCell(row.asn),
-			valueCell(row.organization),
-			flagsCell(row.flags),
-		);
-	} else {
-		tr.append(
-			nodeCell(kindBadge(row.kind)),
-			nonRoutableSummaryCell(row),
-			flagsCell(row.flags, false),
-		);
-	}
-
-	return tr;
-}
-
-function occurrenceCell(count) {
-	const td = document.createElement("td");
-	td.className = "result-cell";
-	const text = `${count.toLocaleString()}x`;
-	setCellCopyValue(td, text);
-
-	const badge = document.createElement("span");
-	badge.className = "occurrence-count result-row-text";
-	badge.dataset.rowContent = "true";
-	badge.dataset.repeated = String(count > 1);
-	badge.textContent = text;
-
-	td.appendChild(badge);
-	return td;
-}
-
-function renderIpCell(row) {
-	const td = document.createElement("td");
-	td.className = "result-text-cell";
-	setCellCopyValue(td, row.ip);
-
-	const ip = resultRowText(row.ip);
-	ip.classList.add("result-ip-address");
-
-	td.appendChild(ip);
-	return td;
-}
-
-function valueCell(value) {
-	const td = document.createElement("td");
-	if (!value) {
-		td.className = "result-empty-cell";
-		setCellCopyValue(td, "—");
-		td.appendChild(resultRowText("—"));
-		return td;
-	}
-	td.className = "result-text-cell";
-	setCellCopyValue(td, value);
-	td.appendChild(resultRowText(value));
-	return td;
-}
-
-function resultRowText(value) {
-	const span = document.createElement("span");
-	span.className = "result-row-text";
-	span.dataset.rowContent = "true";
-	span.textContent = value || "—";
-	return span;
-}
-
-function setCellCopyValue(td, value) {
-	td.dataset.copyValue = value || "—";
-}
-
-function countryCell(row) {
-	const value = countryValue(row, true);
-	if (!value) {
-		return valueCell("");
-	}
-
-	const td = document.createElement("td");
-	td.className = "result-text-cell";
-	setCellCopyValue(td, row.country);
-	td.appendChild(value);
-	return td;
-}
-
-function countryDetail(row) {
-	return countryValue(row) || "—";
-}
-
-function countryValue(row, alignRowText = false) {
-	if (!row.country) {
-		return null;
-	}
-
-	const wrapper = document.createElement("span");
-	wrapper.className = "country-value";
-	wrapper.dataset.rowContent = "true";
-
-	const flagPath = countryFlagPath(row.countryIso);
-	if (flagPath) {
-		wrapper.appendChild(countryFlag(flagPath));
-	}
-
-	const label = document.createElement("span");
-	label.className = alignRowText ? "country-label result-row-text" : "country-label";
-	label.textContent = row.country;
-	wrapper.appendChild(label);
-	return wrapper;
-}
-
-function countryFlag(flagPath) {
-	const img = document.createElement("img");
-	img.className = "country-flag";
-	img.src = flagPath;
-	img.alt = "";
-	img.loading = "lazy";
-	img.decoding = "async";
-	return img;
-}
-
-function countryFlagPath(countryIso) {
-	const code = countryIso.toLowerCase();
-	if (!/^[a-z]{2}$/.test(code)) {
-		return "";
-	}
-	return `/static/flags/4x3/${code}.svg`;
-}
-
-function nodeCell(node, copyValue = node.textContent) {
-	const td = document.createElement("td");
-	td.className = "result-cell";
-	setCellCopyValue(td, copyValue);
-	td.appendChild(node);
-	return td;
-}
-
-function nonRoutableSummaryCell(row) {
-	const td = document.createElement("td");
-	td.className = "result-text-cell";
-	td.colSpan = 4;
-	setCellCopyValue(td, nonRoutableSummaryValue(row));
-
-	const wrapper = document.createElement("span");
-	wrapper.className = "non-routable-summary";
-	wrapper.appendChild(resultRowText(nonRoutableText(row)));
-
-	const rfc = row.entry.specialUse?.rfc;
-	if (rfc) {
-		const span = document.createElement("span");
-		span.className = "result-row-text non-routable-rfc";
-		span.textContent = rfc;
-		wrapper.appendChild(span);
-	}
-
-	td.appendChild(wrapper);
-	return td;
-}
-
-function nonRoutableSummaryValue(row) {
-	const rfc = row.entry.specialUse?.rfc;
-	return rfc ? `${nonRoutableText(row)} ${rfc}` : nonRoutableText(row);
-}
-
-function flagsCell(flags, showEmptyMarker = true) {
-	const td = document.createElement("td");
-	if (flags.length === 0) {
-		td.className = "result-empty-cell";
-		setCellCopyValue(td, "—");
-		if (showEmptyMarker) {
-			td.appendChild(resultRowText("—"));
-		}
-		return td;
-	}
-	td.className = "result-cell";
-	setCellCopyValue(td, flags.join(", "));
-
-	const list = document.createElement("div");
-	list.className = "flag-list";
-	list.dataset.rowContent = "true";
-	for (const flag of flags) {
-		list.appendChild(flagBadge(flag));
-	}
-	td.appendChild(list);
-	return td;
-}
-
-function flagBadge(label) {
-	const badge = document.createElement("span");
-	badge.className = "flag-badge";
-	badge.textContent = label;
-	return badge;
-}
-
-function kindBadge(kind) {
-	const badge = document.createElement("span");
-	badge.className = "kind-badge";
-	badge.dataset.kind = kind;
-	badge.textContent = kind;
-	return badge;
-}
-
-function nonRoutableText(row) {
-	if (row.kind === IP_KIND.specialUse && row.entry.specialUse) {
-		return row.entry.specialUse.name;
-	}
-	if (row.kind === IP_KIND.unallocated) {
-		return "Not allocated for public routing.";
-	}
-	return "Address is not handled as common routable public IP space.";
-}
-
-function renderDetailRow(row) {
-	const tr = document.createElement("tr");
-	tr.className = "detail-row";
-	tr.dataset.detailRow = String(row.index);
-
-	const td = document.createElement("td");
-	td.className = "detail-cell";
-	td.colSpan = TABLE_COLUMNS.length;
-	td.appendChild(renderDetails(row));
-
-	tr.appendChild(td);
-	return tr;
-}
-
-function isExpandable(row) {
-	return row.kind === IP_KIND.routable;
-}
-
-function canExpandRow(row) {
-	return state.tableMode === TABLE_MODE.details && isExpandable(row);
-}
-
-function renderDetails(row) {
-	const groups = detailGroups(row);
-	const grid = document.createElement("div");
-	grid.className = "detail-grid";
-	for (const group of groups) {
-		grid.appendChild(renderDetailGroup(group));
-	}
-
-	return grid;
-}
-
-function renderDetailGroup(group) {
-	const section = document.createElement("section");
-	section.className = "detail-section";
-
-	const heading = document.createElement("h3");
-	heading.className = "detail-heading";
-	heading.textContent = group.label;
-
-	const list = document.createElement("dl");
-	list.className = "detail-list";
-	for (const pair of group.pairs) {
-		if (pair.subheading) {
-			list.appendChild(renderDetailSubheading(pair.subheading));
-			continue;
-		}
-		list.appendChild(renderDetailPair(pair.label, pair.value));
-	}
-
-	section.append(heading, list);
-	return section;
-}
-
-function renderDetailSubheading(label) {
-	const heading = document.createElement("div");
-	heading.className = "detail-subheading";
-	heading.textContent = label;
-	return heading;
-}
-
-function renderDetailPair(label, value) {
-	const wrapper = document.createElement("div");
-	wrapper.className = "detail-item";
-
-	const dt = document.createElement("dt");
-	dt.className = "detail-label";
-	dt.textContent = label;
-
-	const dd = document.createElement("dd");
-	dd.className = "detail-value";
-	if (value instanceof Node) {
-		dd.appendChild(value);
-	} else {
-		dd.textContent = value;
-	}
-
-	wrapper.append(dt, dd);
-	return wrapper;
-}
-
-function detailGroups(row) {
-	const entry = row.entry;
-	const groups = [detailGroup("General", [
-		detailPair("Address", row.ip),
-		detailPair("Version", row.family),
-		detailPair("Kind", row.kind),
-		detailPair("Input occurrences", occurrenceDetail(row.occurrences)),
-		...signalDetails(row),
-	])];
-
-	if (hasLocationDetail(row)) {
-		groups.push(detailGroup("Location", [
-			detailPair("Country", countryDetail(row)),
-			detailPair("Region", valueOrDash(row.region)),
-			detailPair("City", valueOrDash(row.city)),
-			detailPair("Timezone", entry.geo?.timezone),
-			detailPair("Coordinates", coordinates(entry.geo)),
-		]));
-	}
-
-	groups.push(detailGroup("Network", [
-		detailPair("ASN", row.asn),
-		detailPair("Organization", row.organization),
-		detailPair("Domain", entry.asn?.domain),
-		detailPair("Registry handle", entry.asn?.registryHandle),
-		detailPair("ASN country", entry.asn?.country),
-		detailPair("Category", entry.asn?.category),
-		detailPair("Network role", entry.asn?.networkRole),
-		detailPair("Network prefix", entry.asn?.network?.prefix),
-		detailPair("Network range", networkRange(entry.asn?.network)),
-	]));
-
-	return groups.filter((group) => group.pairs.length > 0);
-}
-
-function signalDetails(row) {
-	const pairs = signalPairs(row);
-	if (!pairs.some((pair) => hasDetailValue(pair.value))) {
-		return [];
-	}
-	return [detailSubheading("Signals"), ...pairs];
-}
-
-function signalPairs(row) {
-	return [
-		detailPair("Flags", multilineDetail(row.flags)),
-		...providerSignalPairs(row),
-	];
-}
-
-function providerSignalPairs(row) {
-	const entry = row.entry;
-	return [
-		detailPair("Cloud provider", entry.cloud?.provider),
-		detailPair("Cloud service", entry.cloud?.service),
-		detailPair("Cloud region", entry.cloud?.region),
-		detailPair("VPN provider", entry.vpnProvider),
-		detailPair("Public proxy", publicProxyDetail(entry.publicProxyLastSeen)),
-		detailPair("Scanner", entry.scanner),
-		detailPair("Crawler", entry.crawler),
-		detailPair("High risk", multilineDetail(entry.highRisk)),
-	];
-}
-
-function publicProxyDetail(lastSeen) {
-	return lastSeen ? `Last seen ${lastSeen}` : "";
-}
-
-function multilineDetail(lines = []) {
-	if (lines.length === 0) {
-		return "";
-	}
-
-	const fragment = document.createDocumentFragment();
-	for (const [index, line] of lines.entries()) {
-		if (index > 0) {
-			fragment.appendChild(document.createElement("br"));
-		}
-		fragment.appendChild(document.createTextNode(line));
-	}
-	return fragment;
-}
-
-function occurrenceDetail(count) {
-	return `${count.toLocaleString()} ${plural(count, "time")}`;
-}
-
-function detailPair(label, value) {
-	return { label, value };
-}
-
-function detailSubheading(label) {
-	return { subheading: label };
-}
-
-function detailGroup(label, pairs) {
-	return { label, pairs: pairs.filter((pair) => pair.subheading || hasDetailValue(pair.value)) };
-}
-
-function hasDetailValue(value) {
-	return value instanceof Node || Boolean(value);
-}
-
-function networkRange(network) {
-	return network ? `${network.firstIp} - ${network.lastIp}` : "";
-}
-
-function hasLocationDetail(row) {
-	return Boolean(
-		row.country || row.region || row.city || row.entry.geo?.timezone || coordinates(row.entry.geo),
-	);
-}
-
-function valueOrDash(value) {
-	return value || "—";
-}
-
-function coordinates(geo) {
-	if (!geo?.hasLocation) {
-		return "";
-	}
-	return `${geo.latitude}, ${geo.longitude}`;
-}
-
-function filterRows(rows) {
-	return rows.filter((row) => rowMatchesFiltersExcept(row, ""));
-}
-
-function rowMatchesFiltersExcept(row, excludedKey) {
-	for (const [key, selectedValues] of state.filters) {
-		if (key === excludedKey) {
-			continue;
-		}
-		if (!selectedValues.has(rowValue(row, key))) {
-			return false;
-		}
-	}
-
-	const shouldCheckFlags = excludedKey !== FLAG_FILTER_KEY && state.flagFilters.size > 0;
-	if (shouldCheckFlags && !rowMatchesFlagFilters(row)) {
-		return false;
-	}
-
-	return true;
-}
-
-function rowMatchesFlagFilters(row) {
-	for (const flag of state.flagFilters) {
-		if (flag === "" && row.flags.length === 0) {
-			return true;
-		}
-		if (flag !== "" && row.flagSet.has(flag)) {
-			return true;
-		}
-	}
-	return false;
-}
-
-function sortRows(rows, sort) {
-	const sorted = rows.slice();
-	if (!sort) {
-		return sorted;
-	}
-
-	sorted.sort((a, b) => {
-		const compared = compareRows(a, b, sort.key, sort.direction);
-		if (compared !== 0) {
-			return compared;
-		}
-		return a.index - b.index;
-	});
-	return sorted;
-}
-
-function compareRows(a, b, key, direction) {
-	if (key === "ip") {
-		return compareIP(a.ipSortKey, b.ipSortKey, direction);
-	}
-	if (key === "occurrences") {
-		return compareNumericValues(a.occurrences, b.occurrences, direction);
-	}
-	if (key === "flags") {
-		return compareNullableValues(a.flags.join(" | "), b.flags.join(" | "), direction);
-	}
-	if (key === "asn") {
-		return compareASN(a, b, direction);
-	}
-	return compareNullableValues(rowValue(a, key), rowValue(b, key), direction);
-}
-
-function compareNumericValues(a, b, direction) {
-	const compared = compareNumbers(a, b);
-	return direction === SORT_DIRECTION.asc ? compared : -compared;
-}
-
-function compareIP(a, b, direction) {
-	const familyCompared = compareNumbers(a.family, b.family);
-	const compared = familyCompared === 0
-		? compareBigInts(a.value, b.value)
-		: familyCompared;
-	return direction === SORT_DIRECTION.asc ? compared : -compared;
-}
-
-function compareNumbers(a, b) {
-	return a - b;
-}
-
-function compareBigInts(a, b) {
-	if (a < b) {
-		return -1;
-	}
-	if (a > b) {
-		return 1;
-	}
-	return 0;
-}
-
-function compareASN(a, b, direction) {
-	const emptyCompared = compareEmpty(a.asn, b.asn);
-	if (emptyCompared !== 0) {
-		return emptyCompared;
-	}
-	if (a.asnNumber !== b.asnNumber) {
-		return direction === SORT_DIRECTION.asc
-			? a.asnNumber - b.asnNumber
-			: b.asnNumber - a.asnNumber;
-	}
-	return compareNullableValues(a.asn, b.asn, direction);
-}
-
-function compareNullableValues(a, b, direction) {
-	const emptyCompared = compareEmpty(a, b);
-	if (emptyCompared !== 0) {
-		return emptyCompared;
-	}
-	const compared = collator.compare(a, b);
-	return direction === SORT_DIRECTION.asc ? compared : -compared;
-}
-
-function compareEmpty(a, b) {
-	const aEmpty = a === "";
-	const bEmpty = b === "";
-	if (aEmpty && !bEmpty) {
-		return 1;
-	}
-	if (!aEmpty && bEmpty) {
-		return -1;
-	}
-	return 0;
-}
-
-function rowValue(row, key) {
-	return row[key] || "";
-}
-
-function toggleFilterValue(key, value, checked) {
-	const values = new Set(state.filters.get(key) || []);
-	if (checked) {
-		values.add(value);
-	} else {
-		values.delete(value);
-	}
-
-	if (values.size === 0) {
-		state.filters.delete(key);
-	} else {
-		state.filters.set(key, values);
-	}
-	renderApp();
-}
-
-function toggleFlagFilter(flag, checked) {
-	if (checked) {
-		state.flagFilters.add(flag);
-	} else {
-		state.flagFilters.delete(flag);
-	}
-	renderApp();
-}
-
-function toggleSanctionsFilter(checked) {
-	for (const flag of SANCTIONS_FLAGS) {
-		if (checked) {
-			state.flagFilters.add(flag);
-		} else {
-			state.flagFilters.delete(flag);
-		}
-	}
-	renderApp();
-}
-
-function clearFilters() {
-	state.filters = new Map();
-	state.flagFilters = new Set();
-	state.openFilterKey = null;
-	renderApp();
-}
-
-function clearFilter(key) {
-	if (key === FLAG_FILTER_KEY) {
-		state.flagFilters = new Set();
-	} else {
-		state.filters.delete(key);
-	}
-	state.openFilterKey = null;
-	renderApp();
-}
-
-function clearFilterValue(key, value) {
-	const values = new Set(state.filters.get(key) || []);
-	values.delete(value);
-	if (values.size === 0) {
-		state.filters.delete(key);
-	} else {
-		state.filters.set(key, values);
-	}
-	state.openFilterKey = null;
-	renderApp();
-}
-
-function clearFlagValue(flag) {
-	state.flagFilters.delete(flag);
-	state.openFilterKey = null;
-	renderApp();
-}
-
-function toggleFilterMenu(key) {
-	setOpenFilterMenu(state.openFilterKey === key ? null : key);
-}
-
-function setOpenFilterMenu(key) {
-	state.openFilterKey = key;
-	for (const shell of controlsNode.querySelectorAll("[data-menu-shell]")) {
-		const isOpen = shell.dataset.menuShell === key;
-		shell.querySelector(".filter-menu").hidden = !isOpen;
-		shell.querySelector("[data-filter-menu]").setAttribute("aria-expanded", String(isOpen));
-	}
-}
-
-function toggleTableMode() {
-	state.tableMode = nextTableMode();
-	writeTableModeCookie(state.tableMode);
-	if (state.tableMode === TABLE_MODE.copy) {
-		state.expandedRows = new Set();
-	}
-	clearCellCopyMessage();
-	renderApp();
-}
-
-function nextTableMode() {
-	return state.tableMode === TABLE_MODE.copy ? TABLE_MODE.details : TABLE_MODE.copy;
-}
-
-function tableModeLabel(mode) {
-	return mode === TABLE_MODE.details ? "Row details" : "Copy cells";
-}
-
-async function copyCellValue(cell) {
-	try {
-		await copyText(cell.dataset.copyValue);
-		showCellCopyMessage(cell);
-	} catch (err) {
-		showError(err.message);
-	}
-}
-
-function showCellCopyMessage(cell) {
-	clearCellCopyMessage();
-
-	const rect = cell.getBoundingClientRect();
-	const message = document.createElement("span");
-	message.className = "cell-copy-message";
-	message.setAttribute("role", "status");
-	message.textContent = "Copied";
-	message.style.left = `${rect.left + 12}px`;
-	message.style.top = `${rect.top}px`;
-	document.body.appendChild(message);
-
-	state.copyMessageReset = window.setTimeout(() => {
-		message.remove();
-		state.copyMessageReset = null;
-	}, 1200);
-}
-
-function clearCellCopyMessage() {
-	document.querySelector(".cell-copy-message")?.remove();
-	clearCopyMessageReset();
-}
-
-function clearCopyMessageReset() {
-	if (state.copyMessageReset) {
-		window.clearTimeout(state.copyMessageReset);
-		state.copyMessageReset = null;
-	}
-}
-
-function activeFilterCount() {
-	let count = state.flagFilters.size;
-	for (const values of state.filters.values()) {
-		count += values.size;
-	}
-	return count;
-}
-
-function filterOptions(rows, key) {
-	const counts = new Map();
-	for (const row of rows) {
-		if (!rowMatchesFiltersExcept(row, key)) {
-			continue;
-		}
-		const option = rowValue(row, key);
-		counts.set(option, (counts.get(option) || 0) + 1);
-	}
-	addSelectedFilterOptions(counts, key);
-	return countedOptions(counts);
-}
-
-function flagOptions(rows) {
-	const counts = new Map();
-	for (const row of rows) {
-		if (!rowMatchesFiltersExcept(row, FLAG_FILTER_KEY)) {
-			continue;
-		}
-		if (row.flags.length === 0) {
-			counts.set("", (counts.get("") || 0) + 1);
-			continue;
-		}
-		for (const flag of row.flags) {
-			counts.set(flag, (counts.get(flag) || 0) + 1);
-		}
-	}
-	addSelectedFlagOptions(counts);
-	return countedOptions(counts);
-}
-
-function addSelectedFilterOptions(counts, key) {
-	const selectedValues = state.filters.get(key);
-	if (!selectedValues) {
-		return;
-	}
-	for (const value of selectedValues) {
-		if (!counts.has(value)) {
-			counts.set(value, 0);
-		}
-	}
-}
-
-function addSelectedFlagOptions(counts) {
-	for (const flag of state.flagFilters) {
-		if (!counts.has(flag)) {
-			counts.set(flag, 0);
-		}
-	}
-}
-
-function countedOptions(counts) {
-	return Array.from(counts, ([itemValue, count]) => ({ value: itemValue, count }))
-		.sort((a, b) => compareFilterOptions(a.value, b.value));
-}
-
-function compareFilterOptions(a, b) {
-	const emptyCompared = compareEmptyFirst(a, b);
-	if (emptyCompared !== 0) {
-		return emptyCompared;
-	}
-	return collator.compare(a, b);
-}
-
-function compareEmptyFirst(a, b) {
-	const aEmpty = a === "";
-	const bEmpty = b === "";
-	if (aEmpty && !bEmpty) {
-		return -1;
-	}
-	if (!aEmpty && bEmpty) {
-		return 1;
-	}
-	return 0;
-}
-
-function filterOptionLabel(value, groupLabel) {
-	if (value !== "") {
-		return value;
-	}
-	return `No ${groupLabel}`;
-}
-
-function cycleSort(key) {
-	if (!state.sort || state.sort.key !== key) {
-		state.sort = { key, direction: defaultSortDirection(key) };
-	} else if (state.sort.direction === defaultSortDirection(key)) {
-		state.sort = { key, direction: alternateSortDirection(key) };
-	} else {
-		state.sort = null;
-	}
-	renderApp();
-}
-
-function defaultSortDirection(key) {
-	return key === "occurrences" ? SORT_DIRECTION.desc : SORT_DIRECTION.asc;
-}
-
-function alternateSortDirection(key) {
-	return defaultSortDirection(key) === SORT_DIRECTION.asc
-		? SORT_DIRECTION.desc
-		: SORT_DIRECTION.asc;
-}
-
-function sortIndicator(key) {
-	if (!state.sort || state.sort.key !== key) {
-		return "";
-	}
-	return state.sort.direction === SORT_DIRECTION.asc ? " ↑" : " ↓";
-}
-
-function toggleExpandedRow(index) {
-	const summaryRow = resultsNode.querySelector(`[data-expand-row="${index}"]`);
-	if (state.expandedRows.has(index)) {
-		state.expandedRows.delete(index);
-		setSummaryRowExpanded(summaryRow, false);
-		detailRowByIndex(index).remove();
-	} else {
-		state.expandedRows.add(index);
-		setSummaryRowExpanded(summaryRow, true);
-		summaryRow.after(renderDetailRow(resultRowByIndex(index)));
-		revealDetailRow(index);
-	}
-}
-
-function setSummaryRowExpanded(row, expanded) {
-	row.dataset.expanded = String(expanded);
-	row.setAttribute("aria-expanded", String(expanded));
-}
-
-function detailRowByIndex(index) {
-	return resultsNode.querySelector(`[data-detail-row="${index}"]`);
-}
-
-function resultRowByIndex(index) {
-	return state.rows.find((row) => row.index === index);
-}
-
-function showError(message) {
-	statusNode.className = "lookup-status";
-	statusNode.dataset.status = "error";
-	statusNode.textContent = message;
-}
-
-function hideStatus() {
-	statusNode.className = "lookup-status";
-	statusNode.dataset.status = "idle";
-	statusNode.textContent = "";
-}
-
-function setBusy(isBusy) {
-	state.isBusy = isBusy;
-	submitButton.textContent = isBusy ? "Looking up..." : "Lookup";
-	form.setAttribute("aria-busy", String(isBusy));
-	updateFormState();
-}
-
-function setSharing(isSharing) {
-	state.isSharing = isSharing;
-	clearShareButtonReset();
-	updateFormState();
-}
-
-function showShareCopied() {
-	state.shareButtonReset = window.setTimeout(() => {
-		state.shareButtonReset = null;
-		if (!state.isSharing) {
-			updateShareButton();
-		}
-	}, 1800);
-	updateShareButton();
-}
-
-function clearShareButtonReset() {
-	if (state.shareButtonReset) {
-		window.clearTimeout(state.shareButtonReset);
-		state.shareButtonReset = null;
-	}
-}
-
-function updateFormState() {
-	updateInputSize();
-	submitButton.disabled = !canSubmitLookup();
-	updateShareButton();
-}
-
-function updateShareButton(button = shareButtonNode()) {
-	if (!button) {
-		return;
-	}
-	const canShare = canShareLookup();
-	button.disabled = !canShare;
-	button.textContent = shareButtonText(canShare);
-}
-
-function shareButtonNode() {
-	return resultsNode.querySelector("[data-share-button]");
-}
-
-function shareButtonText(canShare) {
-	if (state.isSharing) {
-		return "Sharing...";
-	}
-	if (state.shareButtonReset && canShare) {
-		return "Copied";
-	}
-	return "Share lookup";
-}
-
-function canSubmitLookup() {
-	if (state.isBusy || inputNode.value.trim() === "") {
-		return false;
-	}
-	return !matchesLastLookup(inputNode.value, encodedLookupBody(inputNode.value));
-}
-
-function canShareLookup() {
-	if (state.isBusy || state.isSharing || !state.lastLookupReport?.stats.reported) {
-		return false;
-	}
-	return matchesLastLookup(inputNode.value, encodedLookupBody(inputNode.value));
-}
-
-function sharedBearerFromHash() {
-	if (!window.location.hash.startsWith("#")) {
-		return "";
-	}
+function shareBearer() {
 	return new URLSearchParams(window.location.hash.slice(1)).get("s") || "";
 }
 
-function sharePathForBearer(bearer) {
-	return `/#s=${encodeURIComponent(bearer)}`;
-}
-
-function shouldClearSharedHash(input) {
-	return state.sharedLookupInput !== null && input !== state.sharedLookupInput;
-}
-
-function clearSharedHash() {
+function clearShareHash() {
 	window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-	state.sharedLookupInput = null;
 }
 
-async function copySharePath(path) {
-	const url = new URL(path, window.location.origin).href;
-	await copyText(url);
+// ---------- Phases ----------
+
+function setPhase(phase) {
+	document.body.dataset.phase = phase;
+	resultsNode.hidden = phase !== "results";
+	(phase === "results" ? tableWrap : mainNode).append(legal);
 }
 
-async function copyText(text) {
-	if (navigator.clipboard?.writeText) {
+function showLookup(lookup) {
+	if (state.share?.body !== lookup.body) {
+		state.share = null;
+	}
+	state.lookup = lookup;
+	state.rows = lookup.report.entries.map(toRow);
+	state.batchTags = countTags(state.rows);
+	state.orgs = new Map(state.rows.map((row) => [row.network, row.org]));
+	state.isos = new Map(state.rows.map((row) => [row.country, row.iso]));
+	state.filters = emptyFilters();
+	state.query = "";
+	searchInput.value = "";
+	searchClear.hidden = true;
+	state.sort = null;
+	state.selected = desktop.matches && state.rows.length === 1 ? 0 : null;
+	state.inspectorOpen = state.selected !== null;
+	state.flagGroups = buildFlagGroups();
+	state.overviewOpen = overviewPreferred();
+	state.allContexts = false;
+	clearStatus();
+	closeMenu();
+	setPhase("results");
+	setDrawer(false);
+	window.scrollTo(0, 0);
+	buildTable();
+	buildFacets();
+	renderTrigger();
+	render();
+	renderComposer();
+}
+
+function goHome() {
+	state.requestId += 1;
+	setBusy(false);
+	state.lookup = null;
+	state.rows = [];
+	state.visible = [];
+	state.selected = null;
+	state.inspectorOpen = false;
+	state.inspectorOpener = null;
+	inspector.removeAttribute("data-open");
+	clearStatus();
+	closeMenu();
+	setDrawer(false);
+	clearShareHash();
+	setPhase("idle");
+	replaceDraft("");
+}
+
+function renderTrigger() {
+	const { report, text, shared } = state.lookup;
+	const skipped = report.stats.unique - report.stats.reported;
+	const { unique, total } = report.stats;
+	$("[data-trigger-stats]").textContent = `${fmt(unique)} unique · ${fmt(total)} found`;
+	const snippet = text.split("\n").find((line) => line.trim()).trim();
+	$("[data-trigger-snippet]").textContent = snippet.slice(0, 200);
+	$("[data-trigger-shared]").hidden = !shared;
+	$("[data-trigger-skipped]").hidden = skipped === 0;
+	$("[data-trigger-skipped]").textContent = `${fmt(skipped)} skipped`;
+}
+
+// ---------- Rows ----------
+
+function toRow(entry, index) {
+	const routable = entry.kind === ROUTABLE;
+	const flags = routable ? entry.flags.toSorted((a, b) => TAG_ORDER.indexOf(a) - TAG_ORDER.indexOf(b)) : [];
+	const tags = routable ? (flags.length > 0 ? flags : [NO_FLAGS]) : [entry.kind];
+	const network = entry.asn ? `AS${entry.asn.number}` : "";
+	const row = {
+		index,
+		entry,
+		ip: entry.ip,
+		v6: entry.isIpv6,
+		family: entry.isIpv6 ? "IPv6" : "IPv4",
+		kind: entry.kind,
+		routable,
+		sortKey: ipValue(entry.ip),
+		country: entry.geo?.country || "",
+		iso: entry.geo?.countryIso || "",
+		region: entry.geo?.region || "",
+		city: entry.geo?.city || "",
+		network,
+		asnNumber: entry.asn?.number || 0,
+		org: entry.asn?.organization || "",
+		category: entry.asn?.category || "",
+		flags,
+		tags,
+		fam: TAGS.get(tags[0]).fam,
+		rank: TAG_ORDER.indexOf(tags[0]),
+		seen: entry.occurrences,
+	};
+	row.hay = [
+		row.ip, row.country, row.iso, row.region, row.city, network, row.org, ...tags, entry.vpnProvider,
+		entry.scanner, entry.crawler, entry.cloud?.provider, entry.specialUse?.name, entry.asn?.domain,
+	].filter(Boolean).join("\u0001").toLowerCase();
+	return row;
+}
+
+function rowByIndex(index) {
+	return state.rows.find((row) => row.index === index);
+}
+
+function countTags(rows) {
+	const counts = new Map();
+	for (const row of rows) {
+		for (const tag of row.tags) {
+			counts.set(tag, (counts.get(tag) || 0) + 1);
+		}
+	}
+	return counts;
+}
+
+// ---------- Filtering and sorting ----------
+
+function emptyFilters() {
+	return {
+		tags: new Set(),
+		family: new Set(),
+		country: new Set(),
+		region: new Set(),
+		city: new Set(),
+		network: new Set(),
+	};
+}
+
+function matches(row, except = "") {
+	for (const [key, values] of Object.entries(state.filters)) {
+		if (key === except || values.size === 0) {
+			continue;
+		}
+		let matched;
+		if (key === "tags") {
+			matched = (values.has(ANY_FLAG) && row.flags.length > 0)
+				|| row.tags.some((tag) => values.has(tag));
+		} else {
+			matched = values.has(row[key]);
+		}
+		if (!matched) {
+			return false;
+		}
+	}
+	return state.query === "" || row.hay.includes(state.query);
+}
+
+function visibleRows() {
+	const rows = state.rows.filter((row) => matches(row));
+	if (!state.sort) {
+		return rows;
+	}
+	const { key, dir } = state.sort;
+	const sign = dir === "asc" ? 1 : -1;
+	// Rows without a value stay last in both directions.
+	return rows.sort((a, b) => {
+		return isEmptyFor(a, key) - isEmptyFor(b, key) || sign * compareRows(a, b, key) || a.index - b.index;
+	});
+}
+
+function isEmptyFor(row, key) {
+	if (key === "network") {
+		return row.asnNumber === 0;
+	}
+	return ["country", "region", "city"].includes(key) && row[key] === "";
+}
+
+function compareRows(a, b, key) {
+	switch (key) {
+	case "ip":
+		return a.v6 - b.v6 || (a.sortKey < b.sortKey ? -1 : Number(a.sortKey > b.sortKey));
+	case "seen":
+		return a.seen - b.seen;
+	case "flags":
+		return a.rank - b.rank || b.flags.length - a.flags.length;
+	case "network":
+		return a.asnNumber - b.asnNumber;
+	case "country":
+		return collator.compare(a.country, b.country) || collator.compare(a.region, b.region)
+			|| collator.compare(a.city, b.city);
+	case "region":
+		return collator.compare(a.region, b.region) || collator.compare(a.country, b.country)
+			|| collator.compare(a.city, b.city);
+	default:
+		return collator.compare(a.city, b.city) || collator.compare(a.region, b.region)
+			|| collator.compare(a.country, b.country);
+	}
+}
+
+function toggleFilter(key, value) {
+	const values = state.filters[key];
+	if (values.has(value)) {
+		values.delete(value);
+	} else {
+		values.add(value);
+	}
+	render();
+}
+
+function clearFilters() {
+	state.filters = emptyFilters();
+	clearSearch();
+}
+
+function clearSearch() {
+	searchInput.value = "";
+	searchClear.hidden = true;
+	state.query = "";
+	render();
+}
+
+function cycleSort(key) {
+	const column = COLUMNS.find((item) => item.key === key);
+	const [first, second] = column.desc ? ["desc", "asc"] : ["asc", "desc"];
+	if (state.sort?.key !== key) {
+		state.sort = { key, dir: first };
+	} else if (state.sort.dir === first) {
+		state.sort = { key, dir: second };
+	} else {
+		state.sort = null;
+	}
+	render();
+}
+
+function filtersActive() {
+	return state.query !== "" || Object.values(state.filters).some((values) => values.size > 0);
+}
+
+// ---------- Rendering ----------
+
+function render() {
+	const anchor = rowByIndex(state.selected)?.tr;
+	const anchorTop = anchor?.isConnected ? anchor.getBoundingClientRect().top : null;
+	state.visible = visibleRows();
+	if (state.selected !== null && !state.visible.some((row) => row.index === state.selected)) {
+		state.selected = null;
+	}
+	renderFacetButtons();
+	renderTable();
+	renderFilterLine();
+	renderOverviewStrip();
+	renderInspector();
+	settleTable(anchorTop);
+}
+
+// A new row set never moves the table itself. A selected row stays where it was on screen; without one
+// the rows restart from the first, under a header that has not moved. The table area is at least a
+// screen tall, so a short result never pulls the page back down.
+function settleTable(anchorTop) {
+	const view = document.scrollingElement;
+	if (state.selected !== null && anchorTop !== null) {
+		view.scrollTop += rowByIndex(state.selected).tr.getBoundingClientRect().top - anchorTop;
+	} else {
+		const headTop = tableWrap.getBoundingClientRect().top + tableWrap.clientTop;
+		view.scrollTop += Math.min(0, headTop - chromeNode.getBoundingClientRect().bottom);
+	}
+}
+
+// ---------- Table ----------
+
+function buildTable() {
+	const showSeen = state.rows.some((row) => row.seen > 1);
+	state.columns = COLUMNS.filter((column) => column.key !== "seen" || showSeen);
+	table.toggleAttribute("data-seen", showSeen);
+	// IPv4 addresses are at most 15 characters; longer ones are IPv6 and need a wider column.
+	table.toggleAttribute("data-wide-ip", state.rows.some((row) => row.ip.length > 15));
+	$("[data-cols]").replaceChildren(...state.columns.map((column) => h("col", { class: column.col })));
+	headRow.replaceChildren(...state.columns.map((column) => h("th", { scope: "col", "data-col": column.key },
+		h("button", { class: "sort-btn", type: "button", onclick: () => cycleSort(column.key) },
+			column.label, icon("arrow-up")))));
+	sortSelect.replaceChildren(
+		h("option", { value: "", text: "Input order" }),
+		...state.columns.flatMap((column) => {
+			const first = column.desc ? ["desc", column.descLabel] : ["asc", column.asc];
+			const second = column.desc ? ["asc", column.asc] : ["desc", column.descLabel];
+			return [first, second].map(([dir, text]) => h("option", { value: `${column.key}:${dir}`, text }));
+		}),
+	);
+	for (const row of state.rows) {
+		row.tr = rowNode(row, showSeen);
+	}
+}
+
+function rowNode(row, showSeen) {
+	const copy = copyButton(row.ip, `Copy ${row.ip}`);
+	copy.classList.add("row-copy");
+	copy.tabIndex = -1;
+	const ip = h("span", { class: "ip", "data-v6": row.v6 }, ipText(row.ip));
+	const cells = [h("th", { scope: "row", class: "c-ip-cell" }, ip, copy)];
+	if (showSeen) {
+		cells.push(h("td", { class: "c-seen-cell" },
+			h("span", { class: "seen-n", "data-rep": row.seen > 1, text: `${fmt(row.seen)}×` })));
+	}
+	if (row.routable) {
+		cells.push(countryCell(row), textCell(row.region, "c-region-cell"), textCell(row.city, "c-city-cell"),
+			networkCell(row));
+	} else {
+		cells.push(h("td", { class: "c-net-cell", colspan: "4" },
+			h("div", { class: "l1", text: nonRoutableName(row) }),
+			row.entry.specialUse ? h("div", { class: "l2 mono", text: row.entry.specialUse.rfc }) : null));
+	}
+	cells.push(h("td", { class: "c-flags-cell" }, h("span", { class: "lbls" }, row.tags
+		.filter((tag) => tag !== NO_FLAGS).map(tagLabel))));
+	return h("tr", { "data-index": row.index, "data-fam": row.fam, tabindex: "-1" }, cells);
+}
+
+function countryCell(row) {
+	if (!row.country) {
+		return textCell("", "c-country-cell");
+	}
+	return h("td", { class: "c-country-cell" },
+		h("span", { class: "geo-country" }, countryFlag(row.iso), h("span", { text: row.country })));
+}
+
+function textCell(text, className) {
+	if (!text) {
+		return h("td", { class: className, "data-empty": "" }, h("span", { class: "dash", text: "—" }));
+	}
+	return h("td", { class: className, text });
+}
+
+// Block elements keep copied cells readable across Chromium and Firefox ("Google LLC\nAS15169").
+function networkCell(row) {
+	if (!row.network) {
+		return h("td", { class: "c-net-cell" }, h("span", { class: "dash", text: "—" }));
+	}
+	const provider = row.entry.cloud?.provider;
+	const distinct = provider && !row.org.toLowerCase().includes(provider.toLowerCase());
+	return h("td", { class: "c-net-cell", "data-tip": row.org, "data-tip-clip": "" },
+		h("div", { class: "l1 net-org", text: row.org || row.network }),
+		h("div", { class: "l2" },
+			h("span", { class: "mono", text: row.network }),
+			distinct ? ` · ${provider}` : null));
+}
+
+// IPv6 addresses may wrap after a colon rather than in the middle of a group.
+function ipText(ip) {
+	return ip.split(":").flatMap((part, index) => (index === 0 ? [part] : [":", h("wbr"), part]));
+}
+
+function renderTable() {
+	for (const th of headRow.children) {
+		const sorted = state.sort?.key === th.dataset.col;
+		const direction = state.sort?.dir === "asc" ? "ascending" : "descending";
+		th.setAttribute("aria-sort", sorted ? direction : "none");
+	}
+	sortSelect.value = state.sort ? `${state.sort.key}:${state.sort.dir}` : "";
+	tbody.replaceChildren(...state.visible.map((row) => row.tr));
+	table.hidden = state.visible.length === 0;
+	emptyNode.hidden = state.visible.length > 0;
+	updateRowStates();
+	// The readout and its reset keep their place in the toolbar while idle, so filtering never rewraps it.
+	const idle = !filtersActive();
+	showingNode.toggleAttribute("data-idle", idle);
+	clearAllButton.toggleAttribute("data-idle", idle);
+	const total = state.rows.length;
+	fill(showingNode, steadyCount("strong", state.visible.length, total), ` of ${fmt(total)}`);
+	paintSearchHits();
+}
+
+function updateRowStates() {
+	const tabStop = state.visible.find((row) => row.index === state.selected) || state.visible[0];
+	for (const row of state.visible) {
+		row.tr.tabIndex = row === tabStop ? 0 : -1;
+		row.tr.setAttribute("aria-current", String(row.index === state.selected));
+	}
+}
+
+function paintSearchHits() {
+	if (!window.CSS.highlights) {
+		return;
+	}
+	CSS.highlights.delete("search-hit");
+	if (!state.query) {
+		return;
+	}
+	const ranges = [];
+	for (const row of state.visible) {
+		const ipNode = $(".ip", row.tr);
+		highlightJoinedText(ipNode, state.query, ranges);
+		const walker = document.createTreeWalker(row.tr, NodeFilter.SHOW_TEXT);
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			if (ipNode.contains(node)) {
+				continue;
+			}
+			for (const [start, end] of lowerMatchRanges(node.data, state.query)) {
+				const range = new Range();
+				range.setStart(node, start);
+				range.setEnd(node, end);
+				ranges.push(range);
+			}
+		}
+	}
+	CSS.highlights.set("search-hit", new Highlight(...ranges));
+}
+
+// IPv6 spans multiple text nodes separated by <wbr>; join them so cross-colon queries highlight.
+function highlightJoinedText(root, query, ranges) {
+	const parts = [];
+	let raw = "";
+	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+		parts.push({ node, start: raw.length, end: raw.length + node.data.length });
+		raw += node.data;
+	}
+	for (const [start, end] of lowerMatchRanges(raw, query)) {
+		const first = parts.find((part) => start < part.end);
+		const last = parts.find((part) => end <= part.end);
+		const range = new Range();
+		range.setStart(first.node, start - first.start);
+		range.setEnd(last.node, end - last.start);
+		ranges.push(range);
+	}
+}
+
+// Map case-folded offsets back to raw UTF-16 indices so letters like "İ" never exceed node.data.length.
+function lowerMatchRanges(raw, query) {
+	const lower = raw.toLowerCase();
+	if (!lower.includes(query)) {
+		return [];
+	}
+	const ranges = [];
+	if (lower.length === raw.length) {
+		for (let at = lower.indexOf(query); at !== -1; at = lower.indexOf(query, at + 1)) {
+			ranges.push([at, at + query.length]);
+		}
+		return ranges;
+	}
+	const starts = [];
+	const ends = [];
+	for (let i = 0; i < raw.length; i++) {
+		const folded = raw[i].toLowerCase();
+		for (let j = 0; j < folded.length; j++) {
+			starts.push(i);
+			ends.push(i + 1);
+		}
+	}
+	for (let at = lower.indexOf(query); at !== -1; at = lower.indexOf(query, at + 1)) {
+		ranges.push([starts[at], ends[at + query.length - 1]]);
+	}
+	return ranges;
+}
+
+// ---------- Facet menus ----------
+
+function buildFacets() {
+	for (const facet of FACETS) {
+		menus.delete(facet.key);
+	}
+	const families = new Set(state.rows.map((row) => row.family));
+	const anchors = [];
+	for (const facet of FACETS.filter((item) => item.menu && (item.key !== "family" || families.size > 1))) {
+		const search = h("input", {
+			type: "search",
+			placeholder: `Find ${facet.label.toLowerCase()}`,
+			"aria-label": `Find ${facet.label.toLowerCase()}`,
+			oninput: () => renderFacetMenu(facet),
+		});
+		const pop = h("div", { class: "pop menu", hidden: true },
+			h("div", { class: "menu-search" }, search),
+			h("div", { class: "menu-list" }),
+			h("div", { class: "menu-foot" }, h("span"), h("button", {
+				class: "btn btn-quiet",
+				type: "button",
+				text: "Clear",
+				onclick() {
+					state.filters[facet.key].clear();
+					render();
+				},
+			})));
+		const button = h("button", {
+			class: "btn",
+			type: "button",
+			"aria-expanded": "false",
+			onclick: () => toggleMenu(facet.key),
+		});
+		const anchor = h("div", { class: "menu-anchor" }, button, pop);
+		menus.set(facet.key, { anchor, button, pop, render: () => openFacetMenu(facet) });
+		anchors.push(anchor);
+	}
+	facetsNode.replaceChildren(...anchors);
+}
+
+function renderFacetButtons() {
+	for (const facet of FACETS.filter((item) => menus.has(item.key))) {
+		const { button } = menus.get(facet.key);
+		const selected = state.filters[facet.key].size;
+		// The filter line names the selected values; the button only shows that some are selected.
+		fill(button, facet.label, icon("down"));
+		button.toggleAttribute("data-active", selected > 0);
+		const disabled = facetOptions(facet).length < 2 && selected === 0;
+		if (disabled && state.menu === facet.key) {
+			closeMenu();
+			searchInput.focus();
+		}
+		button.disabled = disabled;
+		if (state.menu === facet.key) {
+			renderFacetMenu(facet);
+		}
+	}
+}
+
+function facetOptions(facet) {
+	const counts = new Map();
+	for (const row of state.rows.filter((item) => matches(item, facet.key))) {
+		counts.set(row[facet.key], (counts.get(row[facet.key]) || 0) + 1);
+	}
+	for (const value of state.filters[facet.key]) {
+		counts.set(value, counts.get(value) || 0);
+	}
+	return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => {
+		return (a.value === "") - (b.value === "") || b.count - a.count || collator.compare(a.value, b.value);
+	});
+}
+
+function openFacetMenu(facet) {
+	const { pop } = menus.get(facet.key);
+	$("input", pop).value = "";
+	renderFacetMenu(facet);
+}
+
+function renderFacetMenu(facet) {
+	const { pop } = menus.get(facet.key);
+	const search = $("input", pop);
+	const query = search.value.trim().toLowerCase();
+	const options = facetOptions(facet);
+	const shown = options.filter(({ value }) => optionText(facet, value).toLowerCase().includes(query));
+	search.parentElement.hidden = options.length < 8;
+	$(".menu-list", pop).replaceChildren(...(shown.length > 0 ? shown.map(({ value, count }) => {
+		const box = h("input", {
+			type: "checkbox",
+			onchange() {
+				toggleFilter(facet.key, value);
+				const next = [...pop.querySelectorAll(".opt input")].find((item) => item.value === value);
+				const fallback = !search.parentElement.hidden ? search : $(".menu-foot .btn", pop);
+				(next || fallback).focus();
+			},
+		});
+		box.value = value;
+		box.checked = state.filters[facet.key].has(value);
+		return h("label", { class: "opt", "data-zero": count === 0 }, box, optionName(facet, value),
+			h("span", { class: "opt-n", text: fmt(count) }));
+	}) : [h("p", { class: "menu-empty", text: `No ${facet.label.toLowerCase()} matches.` })]));
+	const selected = state.filters[facet.key].size;
+	const foot = selected ? `${fmt(selected)} selected` : plural(options.length, "value");
+	$(".menu-foot span", pop).textContent = foot;
+}
+
+function optionText(facet, value) {
+	if (value === "") {
+		return facet.none;
+	}
+	return facet.key === "network" ? `${value} ${state.orgs.get(value)}` : value;
+}
+
+function optionName(facet, value) {
+	if (value === "") {
+		return h("span", { class: "opt-name", "data-none": true, text: facet.none });
+	}
+	if (facet.key === "network") {
+		return h("span", { class: "opt-name", "data-tip": optionText(facet, value), "data-tip-clip": "" },
+			h("span", { class: "mono", text: value }), ` ${state.orgs.get(value)}`);
+	}
+	if (facet.key === "country") {
+		return h("span", { class: "opt-name" }, countryFlag(state.isos.get(value)), value);
+	}
+	return h("span", { class: "opt-name", text: value });
+}
+
+// ---------- Menus ----------
+
+function menuEntry(name, renderMenu) {
+	const button = $(`[data-menu-button="${name}"]`);
+	button.addEventListener("click", () => toggleMenu(name));
+	return { anchor: button.parentElement, button, pop: $(`[data-menu="${name}"]`), render: renderMenu };
+}
+
+function toggleMenu(name) {
+	if (state.menu === name) {
+		closeMenu();
+	} else {
+		openMenu(name);
+	}
+}
+
+function openMenu(name) {
+	closeMenu();
+	const menu = menus.get(name);
+	state.menu = name;
+	menu.render(menu.pop);
+	menu.pop.hidden = false;
+	menu.button.setAttribute("aria-expanded", "true");
+	// The menu moves with its button. It is only shifted to stay inside the viewport.
+	menu.pop.style.setProperty("--shift", "0px");
+	const rect = menu.pop.getBoundingClientRect();
+	const shift = Math.max(8 - rect.left, 0) || Math.min(window.innerWidth - 8 - rect.right, 0);
+	menu.pop.style.setProperty("--shift", `${shift}px`);
+	const search = $(".menu-search:not([hidden]) input", menu.pop);
+	if (search && window.matchMedia("(hover: hover)").matches) {
+		search.focus();
+	}
+}
+
+function closeMenu() {
+	if (!state.menu) {
+		return;
+	}
+	const menu = menus.get(state.menu);
+	menu.pop.hidden = true;
+	menu.button.setAttribute("aria-expanded", "false");
+	state.menu = null;
+}
+
+function renderCopyMenu(pop) {
+	const count = state.visible.length;
+	const item = (format, name, hint) => h("button", {
+		class: "act",
+		type: "button",
+		onclick() {
+			closeMenu();
+			void copyWithToast(exportRows(format), `Copied ${plural(count, "row")} as ${name.toLowerCase()}`);
+		},
+	}, name, h("small", { text: hint }));
+	pop.replaceChildren(
+		h("p", {
+			class: "actions-h",
+			text: count === state.rows.length
+				? `All ${plural(count, "row")}`
+				: `${plural(count, "row")} shown`,
+		}),
+		item("lines", "IPs, one per line", "txt"),
+		item("commas", "IPs, comma-separated", "txt"),
+		item("csv", "Table as CSV", "csv"),
+		item("md", "Table as Markdown", "md"),
+		item("json", "Full details as JSON", "json"),
+	);
+}
+
+function exportRows(format) {
+	const rows = state.visible;
+	if (format === "lines" || format === "commas") {
+		return rows.map((row) => row.ip).join(format === "lines" ? "\n" : ", ");
+	}
+	if (format === "json") {
+		return JSON.stringify(rows.map((row) => row.entry), null, 2);
+	}
+	const header = ["IP", "Seen", "Kind", "Country", "Region", "City", "ASN", "Organization", "Flags"];
+	const cells = (row) => [
+		row.ip, String(row.seen), row.kind, row.country, row.region, row.city, row.network, row.org,
+		row.tags.join("; "),
+	];
+	if (format === "csv") {
+		const csvCell = (value) => (/[",\n]/.test(value) ? `"${value.replaceAll("\"", "\"\"")}"` : value);
+		return [header, ...rows.map(cells)].map((line) => line.map(csvCell).join(",")).join("\n");
+	}
+	const mdLine = (line) => `| ${line.map((value) => value.replaceAll("|", "\\|") || "—").join(" | ")} |`;
+	const lines = [header, header.map(() => "---"), ...rows.map(cells)];
+	return lines.map(mdLine).join("\n");
+}
+
+function renderShareMenu(pop) {
+	const link = h("input", {
+		type: "text",
+		readonly: true,
+		"aria-label": "Share link",
+		placeholder: "Creating link…",
+	});
+	const copy = h("button", {
+		class: "btn btn-primary",
+		type: "button",
+		disabled: true,
+		text: "Copy link",
+		onclick: () => void copyWithToast(link.value, "Share link copied"),
+	});
+	const status = h("p", { class: "share-state", role: "status" });
+	const { unique } = state.lookup.report.stats;
+	const copyNote = unique > state.rows.length
+		? `The link shares all ${plural(unique, "unique IP")} from this input (${fmt(state.rows.length)} `
+			+ "shown in the table). Other text is not shared."
+		: `The link replays these ${plural(unique, "IP")}. The rest of the text is not shared.`;
+	pop.replaceChildren(
+		h("h2", { class: "h", text: "Share this lookup" }),
+		h("p", { text: copyNote }),
+		h("div", { class: "share-link" }, link, copy),
+		status,
+		h("p", { text: "Links expire after 7 days without visits." }),
+	);
+	void fillShareLink(pop, link, copy, status);
+}
+
+// A share link is created once per lookup and reused until the looked-up IPs change.
+async function fillShareLink(pop, link, copy, status) {
+	const { lookup } = state;
+	try {
+		if (state.share?.body !== lookup.body) {
+			let pending = state.sharePending;
+			if (pending?.body !== lookup.body) {
+				const ips = new URLSearchParams(lookup.body).get("input");
+				const promise = request("/api/shares", jsonRequest({ input: ips }));
+				pending = { body: lookup.body, promise };
+				state.sharePending = pending;
+			}
+			let created;
+			try {
+				created = await pending.promise;
+			} finally {
+				if (state.sharePending === pending) {
+					state.sharePending = null;
+				}
+			}
+			if (state.lookup !== lookup) {
+				return;
+			}
+			state.share = { body: lookup.body, path: created.path };
+		}
+		if (state.lookup !== lookup || state.menu !== "share" || !link.isConnected) {
+			return;
+		}
+		link.value = new URL(state.share.path, window.location.origin).href;
+		copy.disabled = false;
+		link.select();
+		await writeClipboard(link.value);
+		if (link.isConnected) {
+			status.textContent = "Link copied";
+		}
+	} catch (err) {
+		if (state.lookup !== lookup || state.menu !== "share" || !link.isConnected) {
+			return;
+		}
+		if (link.value) {
+			status.textContent = "Link ready. Use Copy link.";
+			return;
+		}
+		status.dataset.tone = "error";
+		status.textContent = err.message;
+	}
+}
+
+// ---------- Inspector ----------
+
+function select(index, { focusRow = false, focusNav = "" } = {}) {
+	if (index !== state.selected) {
+		state.allContexts = false;
+	}
+	const wasOpen = state.inspectorOpen;
+	const row = rowByIndex(index);
+	if (!wasOpen) {
+		state.inspectorOpener = row.tr;
+	}
+	state.selected = index;
+	state.inspectorOpen = true;
+	updateRowStates();
+	renderInspector(focusNav);
+	if (!desktop.matches) {
+		if (!wasOpen) {
+			focusInspector();
+		}
+	} else if (focusRow) {
+		if (!focusNav) {
+			row.tr.focus({ preventScroll: true });
+		}
+		row.tr.scrollIntoView({ block: "nearest" });
+	}
+}
+
+function closeInspector() {
+	const row = rowByIndex(state.selected);
+	const opener = state.inspectorOpener;
+	state.selected = null;
+	state.inspectorOpen = false;
+	state.inspectorOpener = null;
+	updateRowStates();
+	renderInspector();
+	if (!desktop.matches) {
+		const target = opener?.isConnected ? opener : row?.tr || overviewButton;
+		target.focus({ preventScroll: true });
+	}
+}
+
+function focusInspector() {
+	const first = focusables(inspector)[0];
+	if (first) {
+		first.focus();
+	}
+}
+
+function focusables(root) {
+	const selector = "a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), "
+		+ "select:not(:disabled), [tabindex]:not([tabindex=\"-1\"])";
+	return [...root.querySelectorAll(selector)].filter((node) => {
+		return node.getClientRects().length > 0 && window.getComputedStyle(node).visibility !== "hidden";
+	});
+}
+
+function trapTab(event, root) {
+	const items = focusables(root);
+	if (items.length === 0) {
+		return;
+	}
+	const first = items[0];
+	const last = items[items.length - 1];
+	const active = document.activeElement;
+	if (event.shiftKey && (active === first || !root.contains(active))) {
+		event.preventDefault();
+		last.focus();
+	} else if (!event.shiftKey && (active === last || !root.contains(active))) {
+		event.preventDefault();
+		first.focus();
+	}
+}
+
+function moveSelection(delta) {
+	if (state.visible.length === 0) {
+		return;
+	}
+	const focused = document.activeElement.closest("tr[data-index]");
+	const current = state.visible.findIndex((row) => {
+		return row.index === (state.selected ?? (focused ? Number(focused.dataset.index) : -1));
+	});
+	const next = current === -1 ? (delta > 0 ? 0 : state.visible.length - 1) : current + delta;
+	select(state.visible[Math.max(0, Math.min(state.visible.length - 1, next))].index, { focusRow: true });
+}
+
+function renderInspector(forcedFocus = "") {
+	const hadFocus = inspector.contains(document.activeElement);
+	const focusKey = forcedFocus || (hadFocus ? document.activeElement.dataset.inspFocus || "" : "");
+	const row = rowByIndex(state.selected);
+	const open = Boolean(row) && state.inspectorOpen;
+	inspector.toggleAttribute("data-open", open);
+	inspector.setAttribute("aria-hidden", String(!open));
+	if (!row) {
+		state.inspectorOpen = false;
+		delete inspector.dataset.ip;
+		inspector.replaceChildren();
+		return;
+	}
+	const scroller = $(".insp-scroll", inspector);
+	const scrollTop = scroller && inspector.dataset.ip === row.ip ? scroller.scrollTop : 0;
+	const position = state.visible.indexOf(row);
+	const step = (delta, nav) => {
+		select(state.visible[position + delta].index, { focusRow: desktop.matches, focusNav: nav });
+	};
+	const seen = state.columns.some((column) => column.key === "seen") ? ` · ${fmt(row.seen)}× in input` : "";
+
+	const prevBtn = iconButton("up", "Previous IP", () => step(-1, "prev"), position === 0);
+	const last = position === state.visible.length - 1;
+	const nextBtn = iconButton("down", "Next IP", () => step(1, "next"), last);
+	prevBtn.dataset.inspFocus = "prev";
+	nextBtn.dataset.inspFocus = "next";
+	const head = h("header", { class: "insp-head" },
+		h("div", { class: "insp-top" },
+			h("button", { class: "btn back-btn", type: "button", onclick: closeInspector },
+				icon("left"), "Results"),
+			h("span", {
+				class: "insp-pos", text: `Row ${fmt(position + 1)} of ${fmt(state.visible.length)}`,
+			}),
+			prevBtn,
+			nextBtn,
+			iconButton("x", "Close details", closeInspector)),
+		h("div", { class: "insp-ip" },
+			h("h2", { "data-long": row.ip.length > 24 }, ipText(row.ip)), copyButton(row.ip, "Copy IP")),
+		h("div", { class: "insp-meta" },
+			h("span", { text: `${row.family} · ${row.kind}${seen}` }),
+			h("span", { class: "insp-copy" },
+				h("button", {
+					class: "link-btn",
+					type: "button",
+					text: "Copy details",
+					onclick: () => void copyWithToast(detailsText(row), `Copied details of ${row.ip}`),
+				}),
+				h("button", {
+					class: "link-btn",
+					type: "button",
+					text: "Copy JSON",
+					onclick: () => void copyWithToast(
+						JSON.stringify(row.entry, null, 2), `Copied ${row.ip} as JSON`),
+				}))));
+	const body = h("div", { class: "insp-scroll" },
+		flagsSection(row), locationSection(row, true), networkSection(row, true), contextSection(row));
+	inspector.replaceChildren(head, body);
+	inspector.dataset.ip = row.ip;
+	body.scrollTop = scrollTop;
+	restoreInspectorFocus(hadFocus || Boolean(forcedFocus), focusKey);
+}
+
+function restoreInspectorFocus(hadFocus, focusKey) {
+	if (!hadFocus || (!desktop.matches && !state.inspectorOpen)) {
+		return;
+	}
+	const target = focusKey ? $(`[data-insp-focus="${CSS.escape(focusKey)}"]`, inspector) : null;
+	if (target && !target.disabled) {
+		target.focus();
+	} else {
+		focusInspector();
+	}
+}
+
+// The overview answers the usual questions in a fixed order: which flags matched, where the IPs are, and
+// whose networks they are on. Each part counts the rows that match every filter except its own, like the
+// filter menus, so a selection keeps its context. Its rows are the filters for those values.
+const FLAG_GROUPS = [
+	{ fam: "none", label: "No flags" },
+	{ fam: "any", label: "Any flag" },
+	{ fam: "sanctions", label: "Sanctions" },
+	{ fam: "risk", label: "High risk" },
+	{ fam: "anon", label: "Anonymizers" },
+	{ fam: "bots", label: "Bots" },
+	{ fam: "dc", label: "Datacenter" },
+	{ fam: "bogon", label: "Not routable" },
+];
+
+// Groups are ordered by how many IPs of the lookup they match. The order is fixed per lookup, so
+// filtering changes the numbers but never moves a row. Every flag group stays listed: a zero is an
+// answer too.
+function buildFlagGroups() {
+	return FLAG_GROUPS.map((group) => {
+		const tags = group.fam === "any"
+			? [ANY_FLAG]
+			: TAG_ORDER.filter((tag) => TAGS.get(tag).fam === group.fam && state.batchTags.has(tag));
+		return { ...group, tags, total: countGroup(state.rows, tags) };
+	}).filter((group) => group.total > 0 || !["any", "bogon"].includes(group.fam))
+		.sort((a, b) => b.total - a.total);
+}
+
+function countGroup(rows, tags) {
+	return rows.filter((row) => {
+		return (tags.includes(ANY_FLAG) && row.flags.length > 0)
+			|| row.tags.some((tag) => tags.includes(tag));
+	}).length;
+}
+
+function renderOverviewStrip() {
+	const focusKey = overviewBody.contains(document.activeElement)
+		? document.activeElement.dataset.ovFocus
+		: "";
+	const offsets = new Map([...overviewBody.querySelectorAll("[data-ov-list]")]
+		.map((list) => [list.dataset.ovList, list.scrollTop]));
+	overviewStrip.toggleAttribute("data-collapsed", !state.overviewOpen);
+	renderOverviewButton();
+	const base = state.rows.filter((row) => matches(row, "tags"));
+	const active = state.filters.tags;
+	const groups = state.flagGroups.map((group) => ({
+		...group,
+		count: countGroup(base, group.tags),
+		on: group.tags.length > 0 && group.tags.every((tag) => active.has(tag)),
+		some: group.tags.some((tag) => active.has(tag)),
+	}));
+	fill(overviewBody, state.overviewOpen
+		? [ovFlags(groups, base), ovTopCard("country", "Countries"), ovTopCard("network", "Networks")]
+		: ovSummary(groups));
+	for (const list of overviewBody.querySelectorAll("[data-ov-list]")) {
+		list.scrollTop = offsets.get(list.dataset.ovList) || 0;
+	}
+	if (focusKey) {
+		$(`[data-ov-focus="${CSS.escape(focusKey)}"]`, overviewBody)?.focus({ preventScroll: true });
+	}
+}
+
+function renderOverviewButton() {
+	const away = overviewButton.hasAttribute("data-away");
+	fill(overviewButton, "Overview", icon(away ? "arrow-up" : "down"));
+	overviewButton.setAttribute("aria-expanded", String(state.overviewOpen));
+	overviewButton.dataset.tip = away
+		? "Scroll up to the overview"
+		: `${state.overviewOpen ? "Hide" : "Show"} overview`;
+}
+
+function groupButton(group, className, children) {
+	const pressed = group.on ? "true" : group.some ? "mixed" : "false";
+	const label = group.count === 0 ? `${group.label}: none` : `${group.label}: ${fmt(group.count)}`;
+	return h("button", {
+		class: className,
+		type: "button",
+		"aria-pressed": pressed,
+		"aria-label": `${label}. ${group.on ? "Remove filter" : "Filter"}`,
+		"data-ov-focus": `group:${group.fam}`,
+		disabled: group.total === 0,
+		onclick: () => toggleGroup(group.tags, group.on),
+	}, children);
+}
+
+// The collapsed overview: one line of flag groups that still filters.
+function ovSummary(groups) {
+	return h("ul", { class: "ov-sum" }, groups.filter((group) => group.total > 0).map((group) => {
+		return h("li", { "data-fam": group.fam, "data-zero": group.count === 0 },
+			groupButton(group, "ov-sum-item", [
+				h("span", { class: "ovc-dot" }), group.label, steadyCount("strong", group.count, group.total),
+			]));
+	}));
+}
+
+// Each group lists every flag of it found in this lookup. A flag carries its own count only when the group
+// has several; a single flag would repeat the group's count.
+function ovFlags(groups, base) {
+	const counts = countTags(base);
+	const active = state.filters.tags;
+	return h("div", { class: "ovc-card ovc-flags", "data-active": active.size > 0 },
+		h("div", { class: "ovc-head" }, h("h3", { class: "sub-h", text: "Flags" })),
+		h("ul", { class: "ovc-list" }, groups.map((group) => {
+			const meter = h("span", { class: "ovc-meter" });
+			const share = group.count === 0 ? 0 : Math.max(3, (group.count / base.length) * 100);
+			meter.style.setProperty("--w", `${share}%`);
+			const tags = group.tags.filter((tag) => TAGS.has(tag) && tag !== NO_FLAGS);
+			return h("li", { class: "ovc-group", "data-fam": group.fam, "data-zero": group.count === 0 },
+				groupButton(group, "ovc-name", [
+					h("span", { class: "ovc-dot" }),
+					h("span", { class: "ovc-label", text: group.label }),
+					group.count === 0
+						? h("span", { class: "ovc-none", text: "None" })
+						: [h("strong", { class: "ovc-n", text: fmt(group.count) }),
+							h("span", { class: "ovc-pct", text: pct(group.count, base.length) })],
+					h("span", { class: "ovc-track" }, meter),
+				]),
+				tags.length > 0 ? h("span", { class: "ovc-tags" }, tags.map((tag) => h("button", {
+					...tagAttrs(tag),
+					class: "ovc-tag",
+					type: "button",
+					"aria-pressed": String(active.has(tag)),
+					"data-zero": !counts.get(tag),
+					"data-ov-focus": `tag:${tag}`,
+					onclick: () => toggleFilter("tags", tag),
+				}, tag, tags.length > 1
+					? steadyCount("b", counts.get(tag) || 0, state.batchTags.get(tag))
+					: null))) : null);
+		})));
+}
+
+// A count keeps the width of its unfiltered value, so filtering never rewraps a line of the overview.
+function steadyCount(tag, count, widest) {
+	const node = h(tag, { class: "ovc-steady", text: fmt(count) });
+	node.style.setProperty("--digits", fmt(widest).length);
+	return node;
+}
+
+function toggleGroup(tags, on) {
+	for (const tag of tags) {
+		if (on) {
+			state.filters.tags.delete(tag);
+		} else {
+			state.filters.tags.add(tag);
+		}
+	}
+	render();
+}
+
+// Every country or network is in the list. The card is as tall as the flags beside it and scrolls inside,
+// so the panel never changes height.
+function ovTopCard(key, title) {
+	const facet = FACETS.find((item) => item.key === key);
+	const options = facetOptions(facet).filter(({ value }) => value !== "");
+	const flagged = new Map();
+	for (const row of state.rows.filter((item) => matches(item, key) && item.flags.length > 0)) {
+		flagged.set(row[key], (flagged.get(row[key]) || 0) + 1);
+	}
+	const types = new Map(state.rows.map((row) => [row.network, row.category]));
+	const top = options[0]?.count || 1;
+	const rows = options.map(({ value, count }) => {
+		const active = state.filters[key].has(value);
+		const marked = flagged.get(value) || 0;
+		const bar = h("span", { class: "ovc-bar" }, h("span", { class: "ovc-bar-f" }));
+		bar.style.setProperty("--w", `${Math.max(3, (count / top) * 100)}%`);
+		bar.style.setProperty("--f", `${count === 0 ? 0 : (marked / count) * 100}%`);
+		const name = key === "country"
+			? [countryFlag(state.isos.get(value) || ""), h("span", { class: "ovc-t", text: value })]
+			: [h("span", { class: "ovc-t", text: state.orgs.get(value) || value }),
+				h("span", { class: "mono ovc-asn", text: value })];
+		const type = key === "network" ? types.get(value) : "";
+		const label = `${optionText(facet, value)}: ${fmt(count)} IPs, ${fmt(marked)} flagged`;
+		return h("button", {
+			class: "ovc-row",
+			type: "button",
+			"aria-pressed": String(active),
+			"aria-label": `${label}. ${active ? "Remove filter" : "Filter"}`,
+			"data-zero": count === 0,
+			"data-ov-focus": `${key}:${value}`,
+			"data-tip": key === "network" ? state.orgs.get(value) : value,
+			"data-tip-clip": "",
+			onclick: () => toggleFilter(key, value),
+		},
+		h("span", { class: "ovc-rname" }, name),
+		type ? h("span", { class: "ovc-type", text: type }) : null,
+		h("span", { class: "ovc-rn" },
+			marked > 0 ? h("span", { class: "ovc-flagged", text: `${fmt(marked)} flagged` }) : null,
+			h("strong", { text: fmt(count) })),
+		bar);
+	});
+	return h("div", { class: "ovc-card ovc-top", "data-active": state.filters[key].size > 0 },
+		h("div", { class: "ovc-head" },
+			h("h3", { class: "sub-h" }, title, h("span", { class: "ovc-total", text: fmt(options.length) }))),
+		rows.length > 0
+			? h("div", { class: "ovc-box" }, h("div", { class: "ovc-rows", "data-ov-list": key }, rows))
+			: h("p", { class: "ovc-empty", text: `No ${title.toLowerCase()} in these results` }));
+}
+
+// ---------- Filter line ----------
+
+// Every active filter, grouped by kind in a fixed order, each removable on its own. A flag group that is
+// fully selected shows as the group. Flags, countries, networks, and the search look like what they are,
+// so only regions, cities, and versions are named.
+function renderFilterLine() {
+	const chip = (content, label, remove, attrs = {}) => h("button", {
+		...attrs,
+		class: "fchip",
+		type: "button",
+		"aria-label": `Remove filter: ${label}`,
+		onclick: remove,
+	}, content, icon("x"));
+	const tags = new Set(state.filters.tags);
+	const flagChips = [];
+	for (const group of state.flagGroups) {
+		if (group.tags.length > 1 && group.tags.every((tag) => tags.has(tag))) {
+			group.tags.forEach((tag) => tags.delete(tag));
+			flagChips.push(chip([h("span", { class: "ovc-dot" }), group.label], group.label,
+				() => toggleGroup(group.tags, true), { "data-fam": group.fam }));
+		}
+	}
+	for (const tag of [ANY_FLAG, ...TAG_ORDER].filter((item) => tags.has(item))) {
+		const remove = () => toggleFilter("tags", tag);
+		if (tag === ANY_FLAG || tag === NO_FLAGS) {
+			const name = tag === ANY_FLAG ? "Any flag" : NO_FLAGS;
+			const fam = tag === ANY_FLAG ? "any" : "none";
+			flagChips.push(chip([h("span", { class: "ovc-dot" }), name], name, remove, { "data-fam": fam }));
+		} else {
+			flagChips.push(chip(tag, tag, remove, { ...tagAttrs(tag), "data-flag": true }));
+		}
+	}
+	const groups = [["", flagChips]];
+	for (const facet of FACETS) {
+		groups.push([facet.menu ? facet.label : "", [...state.filters[facet.key]].map((value) => {
+			const text = facet.key === "network" ? state.orgs.get(value) || value : value || facet.none;
+			let content = text;
+			if (facet.key === "country") {
+				content = [countryFlag(state.isos.get(value) || ""), text];
+			} else if (facet.key === "network") {
+				content = [text, h("span", { class: "mono fchip-asn", text: value })];
+			}
+			return chip(content, optionText(facet, value), () => toggleFilter(facet.key, value));
+		})]);
+	}
+	if (state.query) {
+		groups.push(["", [chip([icon("search"), searchInput.value.trim()], "search", clearSearch)]]);
+	}
+	const shown = groups.filter(([, chips]) => chips.length > 0);
+	// The line exists only while filters are applied; it may push the table down, never anything above it.
+	filterLine.hidden = shown.length === 0;
+	fill(filterLine, shown.map(([name, chips]) => h("span", { class: "fgroup" },
+		name ? h("span", { class: "fgroup-k", text: name }) : null, chips)));
+}
+
+function pct(count, total) {
+	const value = (count / total) * 100;
+	return `${value > 0 && value < 1 ? "<1" : Math.round(value)}%`;
+}
+
+// Each flag shows its definition in a tooltip, like flags everywhere else on the page.
+function flagsSection(row) {
+	let items;
+	if (!row.routable) {
+		const special = row.entry.specialUse;
+		items = [whyItem(row.kind, special ? [specialUseReason(special)] : [])];
+	} else if (row.flags.length === 0) {
+		items = [whyItem(NO_FLAGS, [])];
+	} else {
+		items = row.flags.map((flag) => whyItem(flag, flagReasons(row, flag)));
+	}
+	return h("section", { class: "sec" }, h("h3", { class: "sub-h", text: "Flags" }),
+		h("ul", { class: "why-list" }, items));
+}
+
+function whyItem(tag, lines) {
+	const label = tagLabel(tag);
+	label.tabIndex = 0;
+	return h("li", { class: "why" }, label,
+		lines.length > 0 && h("span", { class: "why-text" }, lines.map((line) => h("span", {}, line))));
+}
+
+// Only facts about this IP; what a flag means is in its definition.
+function flagReasons(row, flag) {
+	const entry = row.entry;
+	const lastSeen = entry.publicProxyLastSeen;
+	switch (flag) {
+	case "High Risk":
+		return entry.highRisk;
+	case "VPN":
+		return entry.vpnProvider ? [entry.vpnProvider] : [];
+	case "Proxy":
+	case "Possible Proxy":
+		return lastSeen ? [`Last seen ${lastSeen}`] : [];
+	case "Scanner":
+		return [entry.scanner];
+	case "Crawler":
+		return [entry.crawler];
+	case "Datacenter":
+		return entry.cloud ? [cloudText(entry.cloud)] : [];
+	}
+	return [];
+}
+
+function cloudText(cloud) {
+	return [cloud.provider, cloud.service, cloud.region].filter(Boolean).join(" · ");
+}
+
+function nonRoutableName(row) {
+	if (row.entry.specialUse) {
+		return row.entry.specialUse.name;
+	}
+	return row.kind === UNALLOCATED ? "Not allocated for public routing" : "Not publicly routable";
+}
+
+function specialUseReason(special) {
+	const rfc = /RFC\s*(\d+)/.exec(special.rfc);
+	const source = rfc
+		? h("a", {
+			href: `https://www.rfc-editor.org/rfc/rfc${rfc[1]}`,
+			target: "_blank",
+			rel: "noopener noreferrer",
+		}, special.rfc)
+		: special.rfc;
+	return h("span", {}, special.name, " · ", source);
+}
+
+function locationSection(row, withFilters) {
+	const geo = row.entry.geo;
+	if (!geo) {
+		return null;
+	}
+	const filter = (key) => withFilters && [key, row[key]];
+	return fieldsSection("Location", [
+		field("Country", geo.country, {
+			node: h("span", {}, countryFlag(row.iso), geo.country),
+			filter: filter("country"),
+		}),
+		field("Region", geo.region, { filter: filter("region") }),
+		field("City", geo.city, { filter: filter("city") }),
+		field("Timezone", geo.timezone),
+		field("Coordinates", geo.hasLocation ? `${geo.latitude}, ${geo.longitude}` : "", { mono: true }),
+	]);
+}
+
+function networkSection(row, withFilters) {
+	const asn = row.entry.asn;
+	if (!asn) {
+		return null;
+	}
+	const network = asn.network;
+	const route = network ? h("p", { class: "route", "aria-label": "Route" },
+		h("b", { text: row.ip }), icon("right"), network.prefix, icon("right"), row.network) : null;
+	return fieldsSection("Network", [
+		field("ASN", row.network, { mono: true, filter: withFilters && ["network", row.network] }),
+		field("Organization", asn.organization),
+		field("Domain", asn.domain),
+		field("Registry handle", asn.registryHandle, { mono: true }),
+		field("ASN country", asn.country),
+		field("Category", asn.category),
+		field("Network role", asn.networkRole),
+		field("Prefix", network?.prefix, { mono: true }),
+		field("Range", network && `${network.firstIp} - ${network.lastIp}`, { mono: true }),
+	], route);
+}
+
+function fieldsSection(title, fields, before = null) {
+	return h("section", { class: "sec" }, h("h3", { class: "sub-h", text: title }), before,
+		h("dl", { class: "fields" }, fields));
+}
+
+function field(name, value, { mono = false, node = null, filter = false } = {}) {
+	if (!value) {
+		return null;
+	}
+	const actions = [];
+	if (filter) {
+		const [key, filterValue] = filter;
+		const on = state.filters[key].has(filterValue);
+		const label = on ? `Stop filtering by ${value}` : `Show only ${value}`;
+		actions.push(h("button", {
+			class: "icon-btn",
+			type: "button",
+			"data-insp-focus": `filter:${key}:${filterValue}`,
+			"aria-pressed": String(on),
+			"aria-label": label,
+			"data-tip": label,
+			onclick: () => toggleFilter(key, filterValue),
+		}, icon("filter")));
+	}
+	actions.push(copyButton(String(value), `Copy ${name.toLowerCase()}`));
+	return h("div", { class: "field" },
+		h("dt", { text: name }),
+		h("dd", { class: mono && "mono" }, node || String(value)),
+		h("div", { class: "field-acts" }, actions));
+}
+
+function contextSection(row) {
+	const hits = contexts(row);
+	if (hits.length === 0) {
+		return null;
+	}
+	const shown = state.allContexts ? hits : hits.slice(0, CONTEXT_PREVIEW);
+	return h("section", { class: "sec" },
+		h("h3", { class: "sub-h", text: `In your input · ${plural(hits.length, "time")}` }),
+		h("ol", { class: "ctx" }, shown.map((hit) => h("li", {},
+			h("span", { class: "ln", text: hit.line }),
+			h("span", { class: "tx" }, hit.before, h("mark", { text: hit.text }), hit.after)))),
+		hits.length > CONTEXT_PREVIEW ? h("button", {
+			class: "btn btn-quiet ctx-more",
+			type: "button",
+			"data-insp-focus": "ctx-more",
+			text: state.allContexts ? "Show fewer" : `Show all ${fmt(hits.length)} lines`,
+			onclick() {
+				state.allContexts = !state.allContexts;
+				renderInspector();
+			},
+		}) : null);
+}
+
+// Finds where the row's IP appears in the looked-up text. IPv6 is compared in canonical form,
+// so "2001:DB8:0::1" in the text matches the "2001:db8::1" row.
+function contexts(row) {
+	const lookup = state.lookup;
+	lookup.found ??= findIPs(lookup.text).map((item) => ({ ...item, ip: canonicalIP(item.ip) }));
+	lookup.lineStarts ??= [0, ...[...lookup.text.matchAll(/\n/g)].map((match) => match.index + 1)];
+	const text = lookup.text;
+	return lookup.found.filter((item) => item.ip === row.ip).map(({ start, end }) => {
+		const line = lastIndexAtMost(lookup.lineStarts, start);
+		const lineStart = lookup.lineStarts[line];
+		const lineEnd = line + 1 < lookup.lineStarts.length ? lookup.lineStarts[line + 1] - 1 : text.length;
+		const from = Math.max(lineStart, start - 24);
+		return {
+			line: line + 1,
+			before: (from > lineStart ? "…" : "") + text.slice(from, start),
+			text: text.slice(start, end),
+			after: text.slice(end, Math.min(lineEnd, end + 120)),
+		};
+	});
+}
+
+function lastIndexAtMost(sorted, value) {
+	let low = 0;
+	let high = sorted.length;
+	while (low < high) {
+		const middle = (low + high) >> 1;
+		if (sorted[middle] <= value) {
+			low = middle + 1;
+		} else {
+			high = middle;
+		}
+	}
+	return low - 1;
+}
+
+function detailsText(row) {
+	const entry = row.entry;
+	const geo = entry.geo;
+	const asn = entry.asn;
+	const lines = [
+		["IP", row.ip], ["Version", row.family], ["Kind", row.kind], ["Seen in input", `${row.seen}×`],
+		["Flags", row.flags.join(", ")],
+		["Special use", entry.specialUse && `${entry.specialUse.name} ${entry.specialUse.rfc}`],
+		["High risk", entry.highRisk?.join("; ")], ["VPN provider", entry.vpnProvider],
+		["Public proxy last seen", entry.publicProxyLastSeen],
+		["Scanner", entry.scanner],
+		["Crawler", entry.crawler],
+		["Cloud", entry.cloud && cloudText(entry.cloud)],
+		["Country", geo?.country], ["Region", geo?.region], ["City", geo?.city], ["Timezone", geo?.timezone],
+		["Coordinates", geo?.hasLocation && `${geo.latitude}, ${geo.longitude}`],
+		["ASN", row.network], ["Organization", asn?.organization], ["Domain", asn?.domain],
+		["Registry handle", asn?.registryHandle], ["ASN country", asn?.country], ["Category", asn?.category],
+		["Network role", asn?.networkRole], ["Prefix", asn?.network?.prefix],
+		["Range", asn?.network && `${asn.network.firstIp} - ${asn.network.lastIp}`],
+	];
+	return lines.filter(([, value]) => value).map(([name, value]) => `${name}: ${value}`).join("\n");
+}
+
+// ---------- Keyboard ----------
+
+function handleKeydown(event) {
+	if (event.key === "Tab") {
+		if (state.drawerOpen) {
+			trapTab(event, composer);
+		} else if (state.inspectorOpen && !desktop.matches) {
+			trapTab(event, inspector);
+		}
+		return;
+	}
+	if (event.key === "Escape") {
+		if (state.menu) {
+			const { button } = menus.get(state.menu);
+			closeMenu();
+			button.focus();
+		} else if (state.drawerOpen) {
+			setDrawer(false);
+		} else if (state.selected !== null || state.inspectorOpen) {
+			closeInspector();
+		}
+		return;
+	}
+	const target = event.target;
+	const typing = target.matches("input, textarea, select") || target.isContentEditable;
+	const phase = document.body.dataset.phase;
+	if (phase !== "results" || state.drawerOpen || state.menu || typing || event.ctrlKey || event.metaKey
+		|| event.altKey) {
+		return;
+	}
+	const onRow = target.closest("tr[data-index]");
+	const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+	const inspecting = state.inspectorOpen && !desktop.matches;
+	if ((key === "ArrowDown" && onRow) || (key === "j" && !inspecting)) {
+		event.preventDefault();
+		moveSelection(1);
+	} else if ((key === "ArrowUp" && onRow) || (key === "k" && !inspecting)) {
+		event.preventDefault();
+		moveSelection(-1);
+	} else if ((key === "Home" || key === "End") && onRow) {
+		event.preventDefault();
+		select(state.visible.at(key === "Home" ? 0 : -1).index, { focusRow: true });
+	} else if ((key === "Enter" || key === " ") && onRow === target) {
+		event.preventDefault();
+		select(Number(onRow.dataset.index));
+	} else if (key === "/" && !inspecting) {
+		event.preventDefault();
+		searchInput.focus();
+		searchInput.select();
+	} else if (key === "c") {
+		const row = rowByIndex(state.selected ?? (onRow ? Number(onRow.dataset.index) : null));
+		if (row) {
+			void copyWithToast(row.ip, `Copied ${row.ip}`, $(".row-copy", row.tr));
+		}
+	}
+}
+
+// ---------- Overview preference ----------
+
+// The browser remembers whether the person keeps the overview open; new lookups start the same way.
+function overviewPreferred() {
+	return localStorage.getItem(OVERVIEW_KEY) !== "closed";
+}
+
+function rememberOverview() {
+	if (state.overviewOpen) {
+		localStorage.removeItem(OVERVIEW_KEY);
+	} else {
+		localStorage.setItem(OVERVIEW_KEY, "closed");
+	}
+}
+
+// ---------- Theme ----------
+
+function toggleTheme() {
+	const root = document.documentElement;
+	const dark = !(root.dataset.theme ? root.dataset.theme === "dark" : systemDark.matches);
+	if (dark === systemDark.matches) {
+		localStorage.removeItem(THEME_KEY);
+		delete root.dataset.theme;
+	} else {
+		root.dataset.theme = dark ? "dark" : "light";
+		localStorage.setItem(THEME_KEY, root.dataset.theme);
+	}
+}
+
+// ---------- Copying ----------
+
+async function writeClipboard(text) {
+	if (navigator.clipboard) {
 		await navigator.clipboard.writeText(text);
 		return;
 	}
-	copyTextWithTextArea(text);
-}
-
-function copyTextWithTextArea(text) {
-	const node = document.createElement("textarea");
+	// The Clipboard API is missing on plain HTTP, except on localhost.
+	const node = h("textarea", { readonly: true });
 	node.value = text;
-	node.setAttribute("readonly", "");
 	node.style.position = "fixed";
 	node.style.opacity = "0";
 	document.body.appendChild(node);
@@ -2425,63 +2093,210 @@ function copyTextWithTextArea(text) {
 	const copied = document.execCommand("copy");
 	node.remove();
 	if (!copied) {
-		throw new Error("Share link created, but copying failed.");
+		throw new Error("Copying failed.");
 	}
 }
 
-function updateInputSize() {
-	const used = formatBytes(byteLength(encodedLookupBody(inputNode.value)));
-	const limit = formatBytes(maxLookupBodyBytes());
-	inputSizeNode.textContent = `${used} / ${limit}`;
-}
-
-function scrollToLookupOutput() {
-	const target = controlsNode.hidden ? resultsNode : controlsNode;
-	target.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-}
-
-function updateScrollToLookupButton() {
-	scrollToLookupButton.hidden = !shouldShowScrollToLookupButton();
-}
-
-function shouldShowScrollToLookupButton() {
-	const tableHead = resultsNode.querySelector(".results-head");
-	return state.report?.stats.reported > 0
-		&& tableHead
-		&& tableHead.getBoundingClientRect().bottom < 0;
-}
-
-function revealDetailRow(index) {
-	const row = resultsNode.querySelector(`[data-detail-row="${index}"]`);
-	row.scrollIntoView({ behavior: scrollBehavior(), block: "nearest", inline: "nearest" });
-}
-
-function scrollBehavior() {
-	return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-}
-
-function emptyState(title, message, tone = "") {
-	const wrapper = document.createElement("div");
-	wrapper.className = tone === "quiet" ? "empty-state empty-state-quiet" : "empty-state";
-
-	const heading = document.createElement("h2");
-	heading.className = "empty-state-title";
-	heading.textContent = title;
-
-	wrapper.appendChild(heading);
-
-	if (message) {
-		const p = document.createElement("p");
-		p.className = "empty-state-message";
-		p.textContent = message;
-		wrapper.appendChild(p);
+async function copyWithToast(text, message, button = null) {
+	try {
+		await writeClipboard(text);
+	} catch (err) {
+		showToast(err.message);
+		return;
 	}
-	return wrapper;
+	showToast(message);
+	if (button) {
+		button.dataset.done = "";
+		window.setTimeout(() => delete button.dataset.done, 1400);
+	}
+}
+
+function showToast(message) {
+	toast.textContent = message;
+	toast.dataset.show = "";
+	window.clearTimeout(state.toastTimer);
+	state.toastTimer = window.setTimeout(() => delete toast.dataset.show, 1800);
+}
+
+// ---------- Tooltip ----------
+
+// One tooltip for the whole page: hover, keyboard focus, or a tap shows an element's data-tip. Elements
+// marked data-tip-clip only show it while their text is cut off.
+let tipTarget = null;
+let tipTimer = 0;
+
+function showTip(target, delay = 0) {
+	window.clearTimeout(tipTimer);
+	tipTarget?.removeAttribute("aria-describedby");
+	tipTarget = target;
+	if (!target || (target.hasAttribute("data-tip-clip") && !isClipped(target))) {
+		tip.hidden = true;
+		return;
+	}
+	tipTimer = window.setTimeout(() => {
+		tip.textContent = target.dataset.tip;
+		tip.style.setProperty("--x", "0px");
+		tip.hidden = false;
+		target.setAttribute("aria-describedby", tip.id);
+		const rect = target.getBoundingClientRect();
+		const box = tip.getBoundingClientRect();
+		const below = rect.bottom + 6 + box.height <= window.innerHeight;
+		const left = Math.min(Math.max(8, rect.left + (rect.width - box.width) / 2),
+			window.innerWidth - 8 - box.width);
+		tip.style.setProperty("--x", `${left}px`);
+		tip.style.setProperty("--y", `${below ? rect.bottom + 6 : rect.top - 6 - box.height}px`);
+	}, delay);
+}
+
+function isClipped(root) {
+	return [root, ...root.querySelectorAll("*")].some((node) => {
+		return node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1;
+	});
+}
+
+// ---------- IP addresses ----------
+
+function ipv6Groups(ip) {
+	const [head, tail = ""] = ip.split("::");
+	const parse = (part) => {
+		if (!part) {
+			return [];
+		}
+		const pieces = part.split(":");
+		const last = pieces.at(-1);
+		if (!last.includes(".")) {
+			return pieces.map((piece) => Number.parseInt(piece, 16));
+		}
+		const [a, b, c, d] = last.split(".").map(Number);
+		return [...pieces.slice(0, -1).map((piece) => Number.parseInt(piece, 16)), a * 256 + b, c * 256 + d];
+	};
+	const headGroups = parse(head);
+	const tailGroups = parse(tail);
+	return [...headGroups, ...Array(8 - headGroups.length - tailGroups.length).fill(0), ...tailGroups];
+}
+
+function ipValue(ip) {
+	if (!ip.includes(":")) {
+		return ip.split(".").reduce((value, octet) => (value << 8n) + BigInt(octet), 0n);
+	}
+	return ipv6Groups(ip).reduce((value, group) => (value << 16n) + BigInt(group), 0n);
+}
+
+// Formats an IP the way Go's netip.Addr.String does, which is how the report spells it.
+function canonicalIP(ip) {
+	if (!ip.includes(":")) {
+		return ip;
+	}
+	const groups = ipv6Groups(ip);
+	if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+		const bytes = [groups[6] >> 8, groups[6] & 255, groups[7] >> 8, groups[7] & 255];
+		return `::ffff:${bytes.join(".")}`;
+	}
+	let best = { start: -1, length: 1 };
+	for (let start = 0; start < 8; start++) {
+		let end = start;
+		while (end < 8 && groups[end] === 0) {
+			end++;
+		}
+		if (end - start > best.length) {
+			best = { start, length: end - start };
+		}
+	}
+	const hex = groups.map((group) => group.toString(16));
+	if (best.start === -1) {
+		return hex.join(":");
+	}
+	return `${hex.slice(0, best.start).join(":")}::${hex.slice(best.start + best.length).join(":")}`;
+}
+
+// ---------- DOM helpers ----------
+
+// Creates an element. Props become attributes, except class, text, and on* listeners.
+// Inline styles are never set this way: the Content-Security-Policy blocks style attributes.
+function h(tag, props = {}, ...children) {
+	const node = document.createElement(tag);
+	for (const [key, value] of Object.entries(props)) {
+		if (value === false || value === null || value === undefined) {
+			continue;
+		}
+		if (key === "class") {
+			node.className = value;
+		} else if (key === "text") {
+			node.textContent = value;
+		} else if (key.startsWith("on")) {
+			node.addEventListener(key.slice(2), value);
+		} else {
+			node.setAttribute(key, value === true ? "" : value);
+		}
+	}
+	node.append(...present(children));
+	return node;
+}
+
+function fill(node, ...children) {
+	node.replaceChildren(...present(children));
+}
+
+// Null and false mark optional parts that are left out.
+function present(children) {
+	return children.flat(Infinity).filter((child) => child !== null && child !== false);
+}
+
+function icon(name, extra = "") {
+	const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+	svg.setAttribute("class", extra ? `i ${extra}` : "i");
+	svg.setAttribute("aria-hidden", "true");
+	const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+	use.setAttribute("href", `#i-${name}`);
+	svg.append(use);
+	return svg;
+}
+
+function iconButton(name, label, onclick, disabled = false, className = "") {
+	return h("button", {
+		class: `icon-btn ${className}`.trim(),
+		type: "button",
+		"aria-label": label,
+		"data-tip": label,
+		disabled,
+		onclick,
+	}, icon(name));
+}
+
+function copyButton(text, label) {
+	return iconButton("copy", label, (event) => {
+		event.stopPropagation();
+		void copyWithToast(text, `Copied ${text}`, event.currentTarget);
+	});
+}
+
+function tagAttrs(tag) {
+	const { fam, tier, about } = TAGS.get(tag);
+	return { "data-fam": fam, "data-tier": tier, "data-tip": about };
+}
+
+function tagLabel(tag) {
+	return h("span", { ...tagAttrs(tag), class: "lbl", text: tag });
+}
+
+function countryFlag(iso) {
+	const code = iso.toLowerCase();
+	if (!/^[a-z]{2}$/.test(code)) {
+		return null;
+	}
+	return h("img", {
+		class: "cc", src: `/static/flags/4x3/${code}.svg`, alt: "", width: "18", height: "14",
+	});
+}
+
+function fmt(count) {
+	return count.toLocaleString("en-US");
+}
+
+function plural(count, singular) {
+	return `${fmt(count)} ${count === 1 ? singular : `${singular}s`}`;
 }
 
 function formatBytes(bytes) {
-	if (bytes < 1024) {
-		return `${bytes} B`;
-	}
-	return `${Math.ceil(bytes / 1024)} KiB`;
+	return bytes < 1024 ? `${bytes} B` : `${Math.ceil(bytes / 1024)} KiB`;
 }

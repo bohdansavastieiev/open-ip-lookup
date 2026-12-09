@@ -51,10 +51,6 @@ func (s *fakeLookupService) SpamhausAttribution() *dataset.SpamhausAttribution {
 	return s.spamhaus
 }
 
-func (s *fakeLookupService) ShowSanctionsNotice() bool {
-	return false
-}
-
 func (s *fakeLookupService) Report(raw string) *report.Report {
 	s.reportCalled = true
 	s.reportInput = raw

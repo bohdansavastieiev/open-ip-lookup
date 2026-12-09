@@ -7,20 +7,18 @@ import (
 )
 
 type templateData struct {
-	HasMaxMind          bool
-	HasIPLocate         bool
-	Spamhaus            *dataset.SpamhausAttribution
-	MaxLookupBodyBytes  int
-	ShowSanctionsNotice bool
+	HasMaxMind         bool
+	HasIPLocate        bool
+	Spamhaus           *dataset.SpamhausAttribution
+	MaxLookupBodyBytes int
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	data := templateData{
-		HasMaxMind:          s.service.HasMaxMind(),
-		HasIPLocate:         s.service.HasIPLocate(),
-		Spamhaus:            s.service.SpamhausAttribution(),
-		MaxLookupBodyBytes:  maxLookupBodyBytes,
-		ShowSanctionsNotice: s.service.ShowSanctionsNotice(),
+		HasMaxMind:         s.service.HasMaxMind(),
+		HasIPLocate:        s.service.HasIPLocate(),
+		Spamhaus:           s.service.SpamhausAttribution(),
+		MaxLookupBodyBytes: maxLookupBodyBytes,
 	}
 	if err := s.templates.ExecuteTemplate(w, "index.html", data); err != nil {
 		s.logger.Error("render home", "err", err)
