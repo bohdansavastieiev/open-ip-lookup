@@ -569,10 +569,10 @@ async function loadSharedLookup(bearer) {
 		if (state.requestId !== reqId) {
 			return;
 		}
-		shareLinks.set(body, Promise.resolve(`/#s=${encodeURIComponent(bearer)}`));
+		shareLinks.set(body, `/#s=${encodeURIComponent(bearer)}`);
 		const lookup = { text: shared.input, body, report, shared: true };
 		window.history.replaceState(visit(lookup), "");
-		saveRecent(ipLines(shared.input, found), report.stats.unique);
+		saveRecent(ipLines(shared.input, found), report.stats.unique, true);
 		showLookup(lookup);
 	} catch (err) {
 		if (state.requestId !== reqId) {
@@ -1378,7 +1378,11 @@ async function fillShareLink(pop, link, copy, status) {
 			const ips = new URLSearchParams(lookup.body).get("input");
 			const creating = request("/api/shares", jsonRequest({ input: ips })).then((created) => created.path);
 			shareLinks.set(lookup.body, creating);
-			creating.catch(() => shareLinks.delete(lookup.body));
+			creating.catch(() => {
+				if (shareLinks.get(lookup.body) === creating) {
+					shareLinks.delete(lookup.body);
+				}
+			});
 		}
 		const path = await shareLinks.get(lookup.body);
 		if (state.lookup !== lookup || state.menu !== "share" || !link.isConnected) {
@@ -2114,17 +2118,17 @@ function recentLookups() {
 	return fresh;
 }
 
-function saveRecent(ips, unique) {
+function saveRecent(ips, unique, shared = false) {
 	const entries = recentLookups();
 	if (entries === null || ips.length > RECENT_MAX_CHARS) {
 		return;
 	}
-	// The same IPs again move their entry to the top. It keeps its lines: an opened share link carries
-	// one IP per line, so it would lose them.
-	const flat = (text) => text.replaceAll("\n", " ");
-	const same = entries.find((entry) => flat(entry.ips) === flat(ips));
+	// The same IPs again move their entry to the top. An opened share link keeps the entry's lines, since a
+	// share carries one IP per line, in canonical form.
+	const sequence = (text) => text.split(/\s/).map(canonicalIP).join(" ");
+	const same = entries.find((entry) => sequence(entry.ips) === sequence(ips));
 	const rest = entries.filter((entry) => entry !== same).slice(0, RECENT_LIMIT - 1);
-	const entry = { ips: same?.ips ?? ips, unique, at: Date.now() };
+	const entry = { ips: shared && same ? same.ips : ips, unique, at: Date.now() };
 	localStorage.setItem(RECENT_KEY, JSON.stringify([entry, ...rest]));
 }
 
