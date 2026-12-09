@@ -653,7 +653,12 @@ function setPhase(phase) {
 	setLoading(false);
 	document.body.dataset.phase = phase;
 	resultsNode.hidden = phase !== "results";
-	(phase === "results" ? tableWrap : mainNode).append(legal);
+	// On results the attribution sits under the table card, not inside it.
+	if (phase === "results") {
+		tableWrap.after(legal);
+	} else {
+		mainNode.append(legal);
+	}
 }
 
 function showLookup(lookup) {

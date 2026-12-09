@@ -953,7 +953,7 @@ tr:hover .row-copy, tr:focus-within .row-copy, tr[aria-current="true"] .row-copy
   border-bottom: 1px solid var(--line-strong); transition: color 0.15s, border-color 0.15s;
 }
 .legal a:hover { color: var(--ink); border-bottom-color: var(--ink-2); }
-.table-wrap .legal { max-width: none; margin: 0; padding: 12px 14px 14px; }
+.table-scroll .legal { max-width: none; margin: 0; padding: 12px 2px 0; border-top: 0; }
 
 /* ---------- Desktop locked scroll shell ---------- */
 @media (width >= 1180px) and (height >= 620px) {
