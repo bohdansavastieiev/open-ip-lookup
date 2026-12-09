@@ -299,8 +299,9 @@ body[data-busy] .progress {
   width: 100%; max-width: 1480px; margin: 0 auto; padding: 20px 24px;
 }
 body[data-phase="results"] .start { display: contents; }
-body[data-phase="results"] .side, body[data-phase="results"] .legend { display: none; }
-.side { display: grid; gap: 20px; }
+body[data-phase="results"] :is(.you, .recent, .legend) { display: none; }
+.primary { display: grid; gap: 20px; min-width: 0; }
+body[data-phase="results"] .primary { display: contents; }
 .panel, .table-wrap {
   background: var(--surface); backdrop-filter: blur(24px) saturate(140%);
   border: 1px solid var(--line); border-radius: var(--radius);
@@ -401,7 +402,8 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
 .recent-note { margin-top: 6px; color: var(--ink-3); font-size: 0.8125rem; }
 .recent-list { margin: 8px -8px -6px; padding: 0; list-style: none; }
 .recent-item {
-  display: grid; gap: 2px; width: 100%; padding: 7px 8px; text-align: left;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 16px;
+  width: 100%; padding: 7px 8px; text-align: left;
   background: transparent; border: 0; border-radius: var(--radius-ctl); transition: background-color 0.15s;
 }
 .recent-item:hover { background: var(--hover); }
@@ -409,6 +411,7 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 0.8125rem;
 }
 .recent-meta { color: var(--ink-3); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.recent-more { margin: 8px 0 -6px -12px; }
 
 /* Loading screen for a shared link */
 .loading { display: none; }
@@ -999,6 +1002,7 @@ tr:hover .row-copy, tr:focus-within .row-copy, tr[aria-current="true"] .row-copy
   .composer-foot { padding: 10px 12px 12px; }
   .composer-actions { width: 100%; flex-wrap: wrap; }
   .composer-actions .btn-primary { flex: 1; }
+  .recent-item { grid-template-columns: minmax(0, 1fr); }
   .legend-grid { grid-template-columns: minmax(0, 1fr); }
   .search { flex: 1 1 100%; max-width: none; }
   .sort-field { display: inline-flex; }

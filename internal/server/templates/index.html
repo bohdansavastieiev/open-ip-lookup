@@ -62,58 +62,58 @@
 
   <main class="main" data-main>
     <div class="start">
-      <section class="panel composer" id="composer" aria-labelledby="composer-title">
-        <form
-          action="/api/lookup"
-          method="post"
-          autocomplete="off"
-          data-lookup-form
-          data-max-body-bytes="{{.MaxLookupBodyBytes}}"
-        >
-          <div class="composer-head">
-            <label class="h" id="composer-title" for="lookup-input">Paste IPs or any text that contains them</label>
-            <span class="composer-limit">Up to 500 unique IPs per lookup</span>
-            <button class="icon-btn drawer-only" type="button" data-close-drawer aria-label="Close">
-              <svg class="i"><use href="#i-x"/></svg>
-            </button>
-          </div>
-          <div class="editor">
-            <div class="backdrop" data-backdrop aria-hidden="true"></div>
-            <textarea
-              id="lookup-input"
-              name="input"
-              spellcheck="false"
-              autocapitalize="off"
-              autocomplete="off"
-              data-lookup-input
-              placeholder="Paste IPs here to get Geo/ASN and flags."
-            ></textarea>
-          </div>
-          <div class="composer-foot">
-            <p class="readout" data-readout></p>
-            <p class="sr-only" role="status" aria-live="polite" data-live-status></p>
-            <div class="composer-actions">
-              <button class="btn btn-quiet drawer-only" type="button" data-revert hidden>Revert changes</button>
-              <button class="btn btn-quiet" type="button" data-clear hidden>Clear</button>
-              <button class="btn drawer-only" type="button" data-close-drawer>Close</button>
-              <button class="btn btn-primary" type="submit" data-submit disabled>Look up</button>
+      <div class="primary">
+        <section class="panel composer" id="composer" aria-labelledby="composer-title">
+          <form
+            action="/api/lookup"
+            method="post"
+            autocomplete="off"
+            data-lookup-form
+            data-max-body-bytes="{{.MaxLookupBodyBytes}}"
+          >
+            <div class="composer-head">
+              <label class="h" id="composer-title" for="lookup-input">Paste IPs or any text that contains them</label>
+              <span class="composer-limit">Up to 500 unique IPs per lookup</span>
+              <button class="icon-btn drawer-only" type="button" data-close-drawer aria-label="Close">
+                <svg class="i"><use href="#i-x"/></svg>
+              </button>
             </div>
-          </div>
-          <p class="privacy">
-            <svg class="i"><use href="#i-lock"/></svg>
-            Only the IPs are sent. The rest of the text stays in this browser.
-          </p>
-        </form>
-      </section>
-
-      <div class="side">
-        <aside class="panel you" aria-labelledby="you-title">
-          <h2 class="h" id="you-title">Your IP address</h2>
-          <div data-you><p class="muted">Loading…</p></div>
-        </aside>
+            <div class="editor">
+              <div class="backdrop" data-backdrop aria-hidden="true"></div>
+              <textarea
+                id="lookup-input"
+                name="input"
+                spellcheck="false"
+                autocapitalize="off"
+                autocomplete="off"
+                data-lookup-input
+                placeholder="Paste IPs here to get Geo/ASN and flags."
+              ></textarea>
+            </div>
+            <div class="composer-foot">
+              <p class="readout" data-readout></p>
+              <p class="sr-only" role="status" aria-live="polite" data-live-status></p>
+              <div class="composer-actions">
+                <button class="btn btn-quiet drawer-only" type="button" data-revert hidden>Revert changes</button>
+                <button class="btn btn-quiet" type="button" data-clear hidden>Clear</button>
+                <button class="btn drawer-only" type="button" data-close-drawer>Close</button>
+                <button class="btn btn-primary" type="submit" data-submit disabled>Look up</button>
+              </div>
+            </div>
+            <p class="privacy">
+              <svg class="i"><use href="#i-lock"/></svg>
+              Only the IPs are sent. The rest of the text stays in this browser.
+            </p>
+          </form>
+        </section>
 
         <section class="panel recent" aria-labelledby="recent-title" data-recent></section>
       </div>
+
+      <aside class="panel you" aria-labelledby="you-title">
+        <h2 class="h" id="you-title">Your IP address</h2>
+        <div data-you><p class="muted">Loading…</p></div>
+      </aside>
 
       <section class="panel legend" aria-labelledby="legend-title">
         <h2 class="h" id="legend-title">Flag reference</h2>

@@ -6,6 +6,7 @@ const OVERVIEW_KEY = "oipl-overview";
 // Saved only after the person turns Recent lookups on; turning it off deletes the key.
 const RECENT_KEY = "oipl-recent";
 const RECENT_LIMIT = 20;
+const RECENT_PREVIEW = 5;
 const RECENT_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
 // A paste with more IP text than this is not saved, so the list stays small.
 const RECENT_MAX_CHARS = 64 * 1024;
@@ -206,6 +207,7 @@ const state = {
 	flagGroups: [],
 	overviewOpen: overviewPreferred(),
 	allContexts: false,
+	allRecent: false,
 	requestId: 0,
 	drawerOpen: false,
 	menu: null,
@@ -2153,7 +2155,8 @@ function renderRecent() {
 	const action = (text, onclick, toggle) => h("button", {
 		class: "btn btn-quiet", type: "button", "data-recent-toggle": toggle, text, onclick,
 	});
-	const list = entries?.length > 0 && h("ul", { class: "recent-list" }, entries.map((entry) => h("li", {},
+	const shown = state.allRecent ? entries : entries?.slice(0, RECENT_PREVIEW);
+	const list = shown?.length > 0 && h("ul", { class: "recent-list" }, shown.map((entry) => h("li", {},
 		h("button", {
 			class: "recent-item",
 			type: "button",
@@ -2177,6 +2180,15 @@ function renderRecent() {
 			text: entries
 				? "Your lookups will appear here. Only their IPs are saved, in this browser."
 				: "Off. When on, the IPs of your lookups are saved in this browser.",
+		}),
+		entries?.length > RECENT_PREVIEW && h("button", {
+			class: "btn btn-quiet recent-more",
+			type: "button",
+			text: state.allRecent ? "Show fewer" : `Show all ${entries.length}`,
+			onclick() {
+				state.allRecent = !state.allRecent;
+				renderRecent();
+			},
 		}));
 }
 
