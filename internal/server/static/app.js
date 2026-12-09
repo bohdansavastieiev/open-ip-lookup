@@ -168,7 +168,6 @@ const clearButton = $("[data-clear]");
 const revertButton = $("[data-revert]");
 const bar = $(".bar");
 const trigger = $("[data-trigger]");
-const mainNode = $("[data-main]");
 const resultsNode = $("[data-results]");
 const chromeNode = $("[data-chrome]");
 const facetsNode = $("[data-facets]");
@@ -182,7 +181,7 @@ const headRow = $("[data-head]");
 const tbody = $("[data-body]");
 const emptyNode = $("[data-empty]");
 const inspector = $("[data-inspector]");
-const legal = $("[data-legal]");
+const tableScroll = $("[data-table-scroll]");
 const recentNode = $("[data-recent]");
 const scrim = $("[data-scrim]");
 const toast = $("[data-toast]");
@@ -320,6 +319,7 @@ document.addEventListener("focusout", (event) => {
 	}
 });
 window.addEventListener("scroll", () => showTip(null), { capture: true, passive: true });
+window.addEventListener("scroll", holdTableHeight, { passive: true });
 searchInput.addEventListener("input", () => {
 	state.query = searchInput.value.trim().toLowerCase();
 	searchClear.hidden = searchInput.value === "";
@@ -655,12 +655,6 @@ function setPhase(phase) {
 	setLoading(false);
 	document.body.dataset.phase = phase;
 	resultsNode.hidden = phase !== "results";
-	// On results the attribution sits under the table card, not inside it.
-	if (phase === "results") {
-		tableWrap.after(legal);
-	} else {
-		mainNode.append(legal);
-	}
 }
 
 function showLookup(lookup) {
@@ -918,6 +912,7 @@ function filtersActive() {
 // ---------- Rendering ----------
 
 function render() {
+	holdTableHeight();
 	const anchor = rowByIndex(state.selected)?.tr;
 	const anchorTop = anchor?.isConnected ? anchor.getBoundingClientRect().top : null;
 	state.visible = visibleRows();
@@ -932,9 +927,16 @@ function render() {
 	settleTable(anchorTop);
 }
 
+// A new row set may be shorter than the page scrolled past. Before it renders, the table area keeps the
+// height that holds the page where it is, so the browser does not pull the page back and move the toolbar.
+// The height is given back as the page scrolls up, so a short result needs no scrollbar.
+function holdTableHeight() {
+	const below = document.scrollingElement.scrollHeight - window.scrollY - window.innerHeight;
+	tableScroll.style.setProperty("--hold", `${Math.max(0, tableScroll.offsetHeight - below)}px`);
+}
+
 // A new row set never moves the table itself. A selected row stays where it was on screen; without one
-// the rows restart from the first, under a header that has not moved. The table area is at least a
-// screen tall, so a short result never pulls the page back down.
+// the rows restart from the first, under a header that has not moved.
 function settleTable(anchorTop) {
 	const view = document.scrollingElement;
 	if (state.selected !== null && anchorTop !== null) {

@@ -956,7 +956,7 @@ tr:hover .row-copy, tr:focus-within .row-copy, tr[aria-current="true"] .row-copy
   border-bottom: 1px solid var(--line-strong); transition: color 0.15s, border-color 0.15s;
 }
 .legal a:hover { color: var(--ink); border-bottom-color: var(--ink-2); }
-.table-scroll .legal { max-width: none; margin: 0; padding: 12px 2px 0; border-top: 0; }
+body[data-phase="results"] .legal { max-width: 1840px; padding-inline: 20px; }
 
 /* ---------- Desktop locked scroll shell ---------- */
 @media (width >= 1180px) and (height >= 620px) {
@@ -1028,11 +1028,7 @@ body[data-phase="results"] { height: auto; overflow: visible; }
 html { scroll-padding-top: calc(var(--bar-h) + var(--chrome-h, 0px) + 34px); }
 .results { flex: none; min-height: auto; }
 .results thead { --head-top: calc(var(--bar-h) + var(--chrome-h, 0px)); }
-/* At least a screen tall (plus the card's top border), so the header can always reach its sticky place and a
-   short result never scrolls the page back and moves the toolbar. */
-.table-scroll {
-  flex: none; min-height: calc(100dvh - var(--bar-h) - var(--chrome-h, 0px) + 1px); max-height: none;
-  overflow: visible;
-}
+/* --hold keeps the page where it is while a shorter row set renders (see holdTableHeight). */
+.table-scroll { flex: none; min-height: var(--hold, 0px); max-height: none; overflow: visible; }
 .table-wrap { flex: none; min-height: auto; max-height: none; overflow: clip; }
 .filter-line[hidden] { display: none; }
