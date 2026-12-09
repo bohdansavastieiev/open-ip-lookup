@@ -207,13 +207,14 @@ const state = {
 	overviewOpen: overviewPreferred(),
 	allContexts: false,
 	requestId: 0,
-	share: null,
 	sharePending: null,
 	drawerOpen: false,
 	menu: null,
 	toastTimer: 0,
 };
 const visited = new Map();
+// Share link paths by the looked-up IPs, so a lookup is shared once even after Back and Forward.
+const shareLinks = new Map();
 
 // Popover menus, keyed by name. Facet menus are added per lookup.
 const menus = new Map([
@@ -559,7 +560,7 @@ async function loadSharedLookup(bearer) {
 		}
 		input.value = shared.input;
 		updateDraft();
-		const { body } = state.draft;
+		const { body, found } = state.draft;
 		const report = await request(form.action, {
 			method: "POST",
 			headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
@@ -568,17 +569,18 @@ async function loadSharedLookup(bearer) {
 		if (state.requestId !== reqId) {
 			return;
 		}
-		state.share = { body, path: `/#s=${encodeURIComponent(bearer)}` };
-		// Opened shares are not saved to Recent lookups: someone else chose those IPs.
+		shareLinks.set(body, `/#s=${encodeURIComponent(bearer)}`);
 		const lookup = { text: shared.input, body, report, shared: true };
 		window.history.replaceState(visit(lookup), "");
+		saveRecent(ipLines(shared.input, found), report.stats.unique);
 		showLookup(lookup);
 	} catch (err) {
 		if (state.requestId !== reqId) {
 			return;
 		}
 		setLoading(false);
-		window.history.replaceState(null, "", pagePath());
+		// The entry keeps showing whatever was on screen, minus the broken link.
+		window.history.replaceState(state.lookup && visit(state.lookup), "", pagePath());
 		setStatus(`Shared lookup unavailable. ${err.message}`, "error");
 		if (document.body.dataset.phase === "results") {
 			setDrawer(true);
@@ -655,9 +657,6 @@ function setPhase(phase) {
 }
 
 function showLookup(lookup) {
-	if (state.share?.body !== lookup.body) {
-		state.share = null;
-	}
 	state.lookup = lookup;
 	state.rows = lookup.report.entries.map(toRow);
 	state.batchTags = countTags(state.rows);
@@ -1371,11 +1370,11 @@ function renderShareMenu(pop) {
 	void fillShareLink(pop, link, copy, status);
 }
 
-// A share link is created once per lookup and reused until the looked-up IPs change.
+// A share link is created once for the looked-up IPs and reused while they stay the same.
 async function fillShareLink(pop, link, copy, status) {
 	const { lookup } = state;
 	try {
-		if (state.share?.body !== lookup.body) {
+		if (!shareLinks.has(lookup.body)) {
 			let pending = state.sharePending;
 			if (pending?.body !== lookup.body) {
 				const ips = new URLSearchParams(lookup.body).get("input");
@@ -1391,15 +1390,12 @@ async function fillShareLink(pop, link, copy, status) {
 					state.sharePending = null;
 				}
 			}
-			if (state.lookup !== lookup) {
-				return;
-			}
-			state.share = { body: lookup.body, path: created.path };
+			shareLinks.set(lookup.body, created.path);
 		}
 		if (state.lookup !== lookup || state.menu !== "share" || !link.isConnected) {
 			return;
 		}
-		link.value = new URL(state.share.path, window.location.origin).href;
+		link.value = new URL(shareLinks.get(lookup.body), window.location.origin).href;
 		copy.disabled = false;
 		link.select();
 		await writeClipboard(link.value);
@@ -2112,15 +2108,21 @@ function handleKeydown(event) {
 
 // ---------- Recent lookups ----------
 
-// The start page lists recent lookups once the person turns the list on. Each keeps only the IPs of the
-// lookup, line by line; the rest of the text, and lines without IPs, are never saved.
+// The start page lists recent lookups, opened share links included, once the person turns the list on.
+// Each keeps only the IPs of the lookup, line by line; the rest of the text, lines without IPs, and share
+// links themselves are never saved. Entries older than RECENT_MAX_AGE are deleted when the list is read.
 function recentLookups() {
 	const saved = localStorage.getItem(RECENT_KEY);
 	if (saved === null) {
 		return null;
 	}
+	const entries = JSON.parse(saved);
 	const since = Date.now() - RECENT_MAX_AGE;
-	return JSON.parse(saved).filter((entry) => entry.at > since);
+	const fresh = entries.filter((entry) => entry.at > since);
+	if (fresh.length < entries.length) {
+		localStorage.setItem(RECENT_KEY, JSON.stringify(fresh));
+	}
+	return fresh;
 }
 
 function saveRecent(ips, unique) {
