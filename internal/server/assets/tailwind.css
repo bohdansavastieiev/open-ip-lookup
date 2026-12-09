@@ -332,7 +332,7 @@ body[data-phase="results"] .primary { display: contents; }
   display: block; width: 100%; margin: 0; padding: 12px 14px; border: 0;
   font: 400 0.8125rem/1.6 var(--mono); font-variant-ligatures: none; letter-spacing: 0;
   white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
-  overflow-x: hidden; overflow-y: scroll; overscroll-behavior: none; scrollbar-width: thin;
+  overflow-x: hidden; overflow-y: scroll; scrollbar-width: thin;
 }
 .editor textarea {
   position: relative; height: 304px; min-height: 120px; max-height: 70dvh; resize: vertical;
