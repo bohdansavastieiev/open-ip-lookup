@@ -117,13 +117,13 @@
 
       <section class="panel legend" aria-labelledby="legend-title">
         <h2 class="h" id="legend-title">Flag reference</h2>
-        <p class="legend-intro">Solid or tinted: listed. Dashed: possible. Hatched: not publicly routable.</p>
+        <p class="legend-intro">Tinted: listed. Dashed: possible or weak. Hatched: not publicly routable.</p>
         <div class="legend-grid">
           <div class="legend-item">
             <div class="lbls">
-              <span class="lbl" data-fam="sanctions" data-tier="solid">OFAC</span>
-              <span class="lbl" data-fam="sanctions" data-tier="possible">Possible OFAC</span>
+              <span class="lbl" data-fam="sanctions">OFAC</span>
               <span class="lbl" data-fam="sanctions">Sanctioned Country</span>
+              <span class="lbl" data-fam="sanctions" data-tier="possible">Possible OFAC</span>
             </div>
             <p>OFAC marks places under full US sanctions: Cuba, Iran, North Korea, Crimea, and the parts of
               Donetsk and Luhansk held by Russia since 2014. Possible OFAC marks addresses that may be in such
@@ -131,7 +131,7 @@
               Russia, Belarus, Venezuela, and Myanmar, which face partial US sanctions.</p>
           </div>
           <div class="legend-item">
-            <div class="lbls"><span class="lbl" data-fam="risk" data-tier="solid">High Risk</span></div>
+            <div class="lbls"><span class="lbl" data-fam="risk">High Risk</span></div>
             <p>Addresses listed as recently used for attacks, such as guessing passwords or probing servers
               for weak spots, and network blocks known to be hijacked or run for spam.</p>
           </div>
@@ -141,7 +141,7 @@
               <span class="lbl" data-fam="anon">Proxy</span>
               <span class="lbl" data-fam="anon">Tor Exit</span>
               <span class="lbl" data-fam="anon" data-tier="possible">Possible Proxy</span>
-              <span class="lbl" data-fam="anon">Tor Relay</span>
+              <span class="lbl" data-fam="anon" data-tier="possible">Tor Relay</span>
             </div>
             <p>Addresses that pass along someone else's traffic, so the real sender is hidden behind them:
               VPNs, proxies, and Tor exits. A Tor Relay passes traffic only inside Tor, so visits from it are

@@ -22,15 +22,23 @@ const UNALLOCATED = "Unallocated";
 const NO_FLAGS = "No flags";
 const ANY_FLAG = "__flagged";
 const TIP_DELAY = 350;
+// The tooltip slides in from its anchor by a few pixels.
+const TIP_SHIFT = { right: "-4px 0", left: "4px 0", below: "0 -4px", above: "0 4px" };
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 // Every tag a row can carry, from most to least severe, with the style of its label and what it means.
 const TAGS = new Map([
 	["OFAC", {
-		fam: "sanctions", tier: "solid",
+		fam: "sanctions",
 		about: "In a place under full US sanctions, which ban almost all business with it: Cuba, Iran, "
 			+ "North Korea, Crimea, or the parts of Ukraine's Donetsk and Luhansk regions held by Russia "
 			+ "since 2014. This includes internet providers based there, even when their addresses appear "
 			+ "to be in Russia.",
+	}],
+	["Sanctioned Country", {
+		fam: "sanctions",
+		about: "In a country under partial US sanctions: Russia, Belarus, Venezuela, or Myanmar. These "
+			+ "sanctions target specific companies, people, and industries, not all business.",
 	}],
 	["Possible OFAC", {
 		fam: "sanctions", tier: "possible",
@@ -40,13 +48,8 @@ const TAGS = new Map([
 			+ "providers in occupied southern Ukraine and addresses registered in Cuba, Iran, or North "
 			+ "Korea but located elsewhere.",
 	}],
-	["Sanctioned Country", {
-		fam: "sanctions",
-		about: "In a country under partial US sanctions: Russia, Belarus, Venezuela, or Myanmar. These "
-			+ "sanctions target specific companies, people, and industries, not all business.",
-	}],
 	["High Risk", {
-		fam: "risk", tier: "solid",
+		fam: "risk",
 		about: "Listed as recently used for attacks, such as guessing passwords or probing servers for weak "
 			+ "spots, or as part of a network block known to be hijacked or run for spam. The list records "
 			+ "reports, not proof about who uses the address now.",
@@ -77,7 +80,7 @@ const TAGS = new Map([
 			+ "only this single address, not its whole block, was recently seen carrying bot traffic.",
 	}],
 	["Tor Relay", {
-		fam: "anon",
+		fam: "anon", tier: "possible",
 		about: "Part of Tor, a free network that hides who is browsing. This address passes Tor traffic "
 			+ "only inside the network and normally does not send Tor users to websites, so a visit from "
 			+ "it is usually not a Tor user.",
@@ -2334,7 +2337,9 @@ function showToast(message) {
 // ---------- Tooltip ----------
 
 // One tooltip for the whole page: hover, keyboard focus, or a tap shows an element's data-tip. Elements
-// marked data-tip-clip only show it while their text is cut off.
+// marked data-tip-clip only show it while their text is cut off. A flag's definition carries the flag's
+// name and opens beside it, toward the middle of the screen; other tips, and flags with no room at
+// either side, open below or above.
 let tipTarget = null;
 let tipTimer = 0;
 
@@ -2347,17 +2352,43 @@ function showTip(target, delay = 0) {
 		return;
 	}
 	tipTimer = window.setTimeout(() => {
-		tip.textContent = target.dataset.tip;
+		const flag = target.dataset.tipFlag;
+		if (flag) {
+			tip.dataset.fam = target.dataset.fam;
+			tip.replaceChildren(h("strong", { class: "tip-flag", text: flag }),
+				h("span", { class: "tip-text", text: target.dataset.tip }));
+		} else {
+			delete tip.dataset.fam;
+			tip.textContent = target.dataset.tip;
+		}
 		tip.style.setProperty("--x", "0px");
 		tip.hidden = false;
 		target.setAttribute("aria-describedby", tip.id);
 		const rect = target.getBoundingClientRect();
 		const box = tip.getBoundingClientRect();
-		const below = rect.bottom + 6 + box.height <= window.innerHeight;
-		const left = Math.min(Math.max(8, rect.left + (rect.width - box.width) / 2),
-			window.innerWidth - 8 - box.width);
-		tip.style.setProperty("--x", `${left}px`);
-		tip.style.setProperty("--y", `${below ? rect.bottom + 6 : rect.top - 6 - box.height}px`);
+		const [width, height] = [window.innerWidth, window.innerHeight];
+		const fitsRight = rect.right + 9 + box.width <= width - 8;
+		const fitsLeft = rect.left - 9 - box.width >= 8;
+		let side;
+		if (flag && (fitsRight || fitsLeft)) {
+			// The details panel is docked at the right edge, so its flags explain themselves to the left.
+			const preferRight = !target.closest(".inspector") && rect.left + rect.width / 2 < width / 2;
+			side = (preferRight ? fitsRight : !fitsLeft) ? "right" : "left";
+			const top = Math.min(Math.max(8, rect.top + rect.height / 2 - 17), height - 8 - box.height);
+			tip.style.setProperty("--x", `${side === "right" ? rect.right + 9 : rect.left - 9 - box.width}px`);
+			tip.style.setProperty("--y", `${top}px`);
+			tip.style.setProperty("--arrow-y", `${rect.top + rect.height / 2 - top}px`);
+		} else {
+			side = rect.bottom + 6 + box.height <= height ? "below" : "above";
+			const left = Math.min(Math.max(8, rect.left + (rect.width - box.width) / 2), width - 8 - box.width);
+			tip.style.setProperty("--x", `${left}px`);
+			tip.style.setProperty("--y", `${side === "below" ? rect.bottom + 6 : rect.top - 6 - box.height}px`);
+		}
+		tip.dataset.side = side;
+		if (!reducedMotion.matches) {
+			tip.animate([{ opacity: 0, translate: TIP_SHIFT[side] }, { opacity: 1, translate: "0 0" }],
+				{ duration: 160, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+		}
 	}, delay);
 }
 
@@ -2485,7 +2516,7 @@ function copyButton(text, label) {
 
 function tagAttrs(tag) {
 	const { fam, tier, about } = TAGS.get(tag);
-	return { "data-fam": fam, "data-tier": tier, "data-tip": about };
+	return { "data-fam": fam, "data-tier": tier, "data-tip": about, "data-tip-flag": tag };
 }
 
 function tagLabel(tag) {
