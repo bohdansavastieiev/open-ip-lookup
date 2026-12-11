@@ -3,7 +3,9 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -48,6 +50,7 @@ var staticFiles embed.FS
 
 type Server struct {
 	templates  *template.Template
+	assetPath  string
 	service    service
 	logger     *slog.Logger
 	httpServer *http.Server
@@ -105,11 +108,14 @@ func (s *Server) setupRoutes(mux *http.ServeMux) error {
 	if err != nil {
 		return err
 	}
+	s.assetPath, err = versionedAssetPath(staticRoot)
+	if err != nil {
+		return err
+	}
 
-	staticHandler := http.StripPrefix(
-		"/static/",
-		http.FileServer(http.FS(noDirectoryListingFS{FS: staticRoot})),
-	)
+	staticServer := http.FileServer(http.FS(noDirectoryListingFS{FS: staticRoot}))
+	staticHandler := http.StripPrefix("/static/", staticServer)
+	versionedHandler := http.StripPrefix(s.assetPath, staticServer)
 	mux.Handle("GET /{$}", cacheControl(noStoreCacheControl, http.HandlerFunc(s.handleHome)))
 	mux.Handle("GET /healthz", cacheControl(noStoreCacheControl, http.HandlerFunc(s.handleHealth)))
 	mux.Handle("POST /api/lookup", cacheControl(noStoreCacheControl, http.HandlerFunc(s.handleLookup)))
@@ -121,8 +127,30 @@ func (s *Server) setupRoutes(mux *http.ServeMux) error {
 	)
 	mux.Handle("GET /static/flags/", cacheControl(staticFlagCacheControl, staticHandler))
 	mux.Handle("GET /static/", cacheControl(staticCacheControl, staticHandler))
+	mux.Handle("GET "+s.assetPath, cacheControl(staticCacheControl, versionedHandler))
 
 	return nil
+}
+
+// The asset directory changes with its contents, so a new page cannot pick up old cached UI files.
+// Relative module imports resolve within the same versioned directory.
+func versionedAssetPath(root fs.FS) (string, error) {
+	digest := sha256.New()
+	err := fs.WalkDir(root, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(root, name)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(digest, "%s %x\n", name, sha256.Sum256(data))
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("/static/ui-%x/", digest.Sum(nil)[:12]), nil
 }
 
 func (f noDirectoryListingFS) Open(name string) (fs.File, error) {

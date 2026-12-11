@@ -3,6 +3,15 @@ import { findIPs } from "./ipinput.js";
 const MAX_IPS = 500;
 const THEME_KEY = "oipl-theme";
 const OVERVIEW_KEY = "oipl-overview";
+// Saved only after the person turns Recent lookups on; turning it off deletes the key.
+const RECENT_KEY = "oipl-recent";
+const RECENT_LIMIT = 20;
+const RECENT_PREVIEW = 5;
+const RECENT_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+// A paste with more IP text than this is not saved, so the list stays small.
+const RECENT_MAX_CHARS = 64 * 1024;
+// Lookups that Back and Forward can return to. They live in this page's memory only.
+const VISITED_LIMIT = 20;
 const DESKTOP_QUERY = "(width >= 1180px) and (height >= 620px)";
 // Highlighting a huge paste would slow down typing; the readout still counts every IP.
 const MAX_HIGHLIGHT_CHARS = 200_000;
@@ -13,15 +22,23 @@ const UNALLOCATED = "Unallocated";
 const NO_FLAGS = "No flags";
 const ANY_FLAG = "__flagged";
 const TIP_DELAY = 350;
+// The tooltip slides in from its anchor by a few pixels.
+const TIP_SHIFT = { right: "-4px 0", left: "4px 0", below: "0 -4px", above: "0 4px" };
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 // Every tag a row can carry, from most to least severe, with the style of its label and what it means.
 const TAGS = new Map([
 	["OFAC", {
-		fam: "sanctions", tier: "solid",
+		fam: "sanctions",
 		about: "In a place under full US sanctions, which ban almost all business with it: Cuba, Iran, "
 			+ "North Korea, Crimea, or the parts of Ukraine's Donetsk and Luhansk regions held by Russia "
 			+ "since 2014. This includes internet providers based there, even when their addresses appear "
 			+ "to be in Russia.",
+	}],
+	["Sanctioned Country", {
+		fam: "sanctions",
+		about: "In a country under partial US sanctions: Russia, Belarus, Venezuela, or Myanmar. These "
+			+ "sanctions target specific companies, people, and industries, not all business.",
 	}],
 	["Possible OFAC", {
 		fam: "sanctions", tier: "possible",
@@ -31,13 +48,8 @@ const TAGS = new Map([
 			+ "providers in occupied southern Ukraine and addresses registered in Cuba, Iran, or North "
 			+ "Korea but located elsewhere.",
 	}],
-	["Sanctioned Country", {
-		fam: "sanctions",
-		about: "In a country under partial US sanctions: Russia, Belarus, Venezuela, or Myanmar. These "
-			+ "sanctions target specific companies, people, and industries, not all business.",
-	}],
 	["High Risk", {
-		fam: "risk", tier: "solid",
+		fam: "risk",
 		about: "Listed as recently used for attacks, such as guessing passwords or probing servers for weak "
 			+ "spots, or as part of a network block known to be hijacked or run for spam. The list records "
 			+ "reports, not proof about who uses the address now.",
@@ -55,20 +67,20 @@ const TAGS = new Map([
 			+ "use, or it is in an address block that bots send traffic through. The real sender is "
 			+ "someone else, often a bot.",
 	}],
-	["Possible Proxy", {
-		fam: "anon", tier: "possible",
-		about: "May forward someone else's traffic, so websites see its address instead of the sender's. "
-			+ "Possible because the sign is weaker: it last worked as a public proxy 8 to 30 days ago, or "
-			+ "only this single address, not its whole block, was recently seen carrying bot traffic.",
-	}],
 	["Tor Exit", {
 		fam: "anon",
 		about: "Tor is a free network that hides who is browsing. This address is where Tor traffic comes "
 			+ "out to websites, so the real visitor is hidden and can be anywhere. Many Tor users share "
 			+ "it.",
 	}],
+	["Possible Proxy", {
+		fam: "anon", tier: "possible",
+		about: "May forward someone else's traffic, so websites see its address instead of the sender's. "
+			+ "Possible because the sign is weaker: it last worked as a public proxy 8 to 30 days ago, or "
+			+ "only this single address, not its whole block, was recently seen carrying bot traffic.",
+	}],
 	["Tor Relay", {
-		fam: "anon",
+		fam: "anon", tier: "possible",
 		about: "Part of Tor, a free network that hides who is browsing. This address passes Tor traffic "
 			+ "only inside the network and normally does not send Tor users to websites, so a visit from "
 			+ "it is usually not a Tor user.",
@@ -142,6 +154,9 @@ const COLUMNS = [
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const recentTime = new Intl.DateTimeFormat("en-US", {
+	month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+});
 const desktop = window.matchMedia(DESKTOP_QUERY);
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
@@ -156,7 +171,6 @@ const clearButton = $("[data-clear]");
 const revertButton = $("[data-revert]");
 const bar = $(".bar");
 const trigger = $("[data-trigger]");
-const mainNode = $("[data-main]");
 const resultsNode = $("[data-results]");
 const chromeNode = $("[data-chrome]");
 const overviewStrip = $("#lookup-overview");
@@ -175,7 +189,8 @@ const headRow = $("[data-head]");
 const tbody = $("[data-body]");
 const emptyNode = $("[data-empty]");
 const inspector = $("[data-inspector]");
-const legal = $("[data-legal]");
+const tableScroll = $("[data-table-scroll]");
+const recentNode = $("[data-recent]");
 const scrim = $("[data-scrim]");
 const toast = $("[data-toast]");
 
@@ -199,13 +214,18 @@ const state = {
 	flagGroups: [],
 	overviewOpen: overviewPreferred(),
 	allContexts: false,
+	allRecent: false,
 	requestId: 0,
-	share: null,
-	sharePending: null,
 	drawerOpen: false,
 	menu: null,
 	toastTimer: 0,
 };
+const visited = new Map();
+// Share link paths, or the requests creating them, by the looked-up IPs, so the same IPs are shared once,
+// also after Back and Forward.
+const shareLinks = new Map();
+// Pixels of space under the table that hold the page while a shorter row set renders (see holdTable).
+let tableHold = 0;
 
 // Popover menus, keyed by name. Facet menus are added per lookup.
 const menus = new Map([
@@ -290,6 +310,11 @@ document.addEventListener("focusout", (event) => {
 	}
 });
 window.addEventListener("scroll", () => showTip(null), { capture: true, passive: true });
+window.addEventListener("scroll", () => {
+	if (tableHold > 0 && tableHoldNeeded() <= 0) {
+		holdTable(0);
+	}
+}, { passive: true });
 searchInput.addEventListener("input", () => {
 	state.query = searchInput.value.trim().toLowerCase();
 	searchClear.hidden = searchInput.value === "";
@@ -342,14 +367,26 @@ window.addEventListener("resize", () => {
 		closeMenu();
 	}
 });
-window.addEventListener("hashchange", () => {
-	const bearer = shareBearer();
-	if (bearer) {
-		void loadSharedLookup(bearer);
+// Back and Forward, and a share link pasted into the address bar, all land here.
+window.addEventListener("popstate", () => {
+	const lookup = visited.get(window.history.state?.visit);
+	if (lookup) {
+		openVisited(lookup);
+	} else if (shareBearer()) {
+		void loadSharedLookup(shareBearer());
+	} else {
+		showHome();
+	}
+});
+// Another tab may turn Recent lookups on or off, clear it, or add to it.
+window.addEventListener("storage", (event) => {
+	if (event.key === RECENT_KEY || event.key === null) {
+		renderRecent();
 	}
 });
 
 updateDraft();
+renderRecent();
 void loadClientIP();
 if (shareBearer()) {
 	void loadSharedLookup(shareBearer());
@@ -482,7 +519,7 @@ async function submitLookup() {
 	}
 	const reqId = ++state.requestId;
 	const text = input.value;
-	const { body } = state.draft;
+	const { body, found } = state.draft;
 	setBusy(true);
 	try {
 		const report = await request(form.action, {
@@ -493,8 +530,10 @@ async function submitLookup() {
 		if (state.requestId !== reqId) {
 			return;
 		}
-		clearShareHash();
-		showLookup({ text, body, report, shared: false });
+		const lookup = { text, body, report, shared: false };
+		window.history.pushState(visit(lookup), "", pagePath());
+		saveRecent(ipLines(text, found), report.stats.unique);
+		showLookup(lookup);
 	} catch (err) {
 		if (state.requestId !== reqId) {
 			return;
@@ -509,7 +548,7 @@ async function submitLookup() {
 
 async function loadSharedLookup(bearer) {
 	const reqId = ++state.requestId;
-	setStatus("Loading shared lookup…", "");
+	setLoading(true);
 	setBusy(true);
 	try {
 		const shared = await request("/api/shares/resolve", jsonRequest({ bearer }));
@@ -518,7 +557,7 @@ async function loadSharedLookup(bearer) {
 		}
 		input.value = shared.input;
 		updateDraft();
-		const { body } = state.draft;
+		const { body, found } = state.draft;
 		const report = await request(form.action, {
 			method: "POST",
 			headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
@@ -527,13 +566,18 @@ async function loadSharedLookup(bearer) {
 		if (state.requestId !== reqId) {
 			return;
 		}
-		state.share = { body, path: `/#s=${encodeURIComponent(bearer)}` };
-		showLookup({ text: shared.input, body, report, shared: true });
+		shareLinks.set(body, `/#s=${encodeURIComponent(bearer)}`);
+		const lookup = { text: shared.input, body, report, shared: true };
+		window.history.replaceState(visit(lookup), "");
+		saveRecent(ipLines(shared.input, found), report.stats.unique, true);
+		showLookup(lookup);
 	} catch (err) {
 		if (state.requestId !== reqId) {
 			return;
 		}
-		clearShareHash();
+		setLoading(false);
+		// The entry keeps showing whatever was on screen, minus the broken link.
+		window.history.replaceState(state.lookup && visit(state.lookup), "", pagePath());
 		setStatus(`Shared lookup unavailable. ${err.message}`, "error");
 		if (document.body.dataset.phase === "results") {
 			setDrawer(true);
@@ -595,22 +639,20 @@ function shareBearer() {
 	return new URLSearchParams(window.location.hash.slice(1)).get("s") || "";
 }
 
-function clearShareHash() {
-	window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+// The page's address without a share link's fragment.
+function pagePath() {
+	return `${window.location.pathname}${window.location.search}`;
 }
 
 // ---------- Phases ----------
 
 function setPhase(phase) {
+	setLoading(false);
 	document.body.dataset.phase = phase;
 	resultsNode.hidden = phase !== "results";
-	(phase === "results" ? tableWrap : mainNode).append(legal);
 }
 
 function showLookup(lookup) {
-	if (state.share?.body !== lookup.body) {
-		state.share = null;
-	}
 	state.lookup = lookup;
 	state.rows = lookup.report.entries.map(toRow);
 	state.batchTags = countTags(state.rows);
@@ -621,8 +663,8 @@ function showLookup(lookup) {
 	searchInput.value = "";
 	searchClear.hidden = true;
 	state.sort = null;
-	state.selected = desktop.matches && state.rows.length === 1 ? 0 : null;
-	state.inspectorOpen = state.selected !== null;
+	state.selected = null;
+	state.inspectorOpen = false;
 	state.inspectorOpener = null;
 	state.flagGroups = buildFlagGroups();
 	state.allContexts = false;
@@ -638,7 +680,37 @@ function showLookup(lookup) {
 	renderComposer();
 }
 
+// Theme.js turns the loading screen on before the first paint when the page opens a share link.
+function setLoading(loading) {
+	document.documentElement.toggleAttribute("data-loading", loading);
+}
+
+// Each lookup gets its own browser history entry. The entry holds only an id; the lookup, with the pasted
+// text, stays in this page's memory, so the browser never writes it to disk. After a reload the entry
+// opens the start page.
+function visit(lookup) {
+	const id = Math.random().toString(36).slice(2);
+	visited.set(id, lookup);
+	if (visited.size > VISITED_LIMIT) {
+		visited.delete(visited.keys().next().value);
+	}
+	return { visit: id };
+}
+
+function openVisited(lookup) {
+	state.requestId += 1;
+	setBusy(false);
+	input.value = lookup.text;
+	updateDraft();
+	showLookup(lookup);
+}
+
 function goHome() {
+	window.history.pushState(null, "", pagePath());
+	showHome();
+}
+
+function showHome() {
 	state.requestId += 1;
 	setBusy(false);
 	state.lookup = null;
@@ -651,8 +723,8 @@ function goHome() {
 	clearStatus();
 	closeMenu();
 	setDrawer(false);
-	clearShareHash();
 	setPhase("idle");
+	renderRecent();
 	replaceDraft("");
 }
 
@@ -691,7 +763,6 @@ function toRow(entry, index) {
 		network,
 		asnNumber: entry.asn?.number || 0,
 		org: entry.asn?.organization || "",
-		category: entry.asn?.category || "",
 		flags,
 		tags,
 		fam: TAGS.get(tags[0]).fam,
@@ -835,6 +906,7 @@ function filtersActive() {
 // ---------- Rendering ----------
 
 function render() {
+	holdTable(window.scrollY + window.innerHeight);
 	const anchor = rowByIndex(state.selected)?.tr;
 	const anchorTop = anchor?.isConnected ? anchor.getBoundingClientRect().top : null;
 	state.visible = visibleRows();
@@ -847,11 +919,26 @@ function render() {
 	renderOverviewStrip();
 	renderInspector();
 	settleTable(anchorTop);
+	holdTable(Math.max(0, tableHoldNeeded()));
+}
+
+// A new row set may be shorter than the page scrolled past. Space under the table holds the page where it
+// is, so the browser does not pull it back and move the toolbar. Render sets it to what the page needs;
+// scrolling never resizes it, which would fight the browser's scroll, and only drops it once it holds
+// nothing, so a short result needs no scrollbar.
+function holdTable(height) {
+	tableHold = height;
+	tableScroll.style.setProperty("--hold", `${height}px`);
+}
+
+// At the top the page needs no height of its own, however short the rows are.
+function tableHoldNeeded() {
+	const content = document.scrollingElement.scrollHeight - tableHold;
+	return window.scrollY === 0 ? 0 : window.scrollY + window.innerHeight - content;
 }
 
 // A new row set never moves the table itself. A selected row stays where it was on screen; without one
-// the rows restart from the first, under a header that has not moved. The table area is at least a
-// screen tall, so a short result never pulls the page back down.
+// the rows restart from the first, under a header that has not moved.
 function settleTable(anchorTop) {
 	const view = document.scrollingElement;
 	if (state.selected !== null && anchorTop !== null) {
@@ -1294,35 +1381,26 @@ function renderShareMenu(pop) {
 	void fillShareLink(pop, link, copy, status);
 }
 
-// A share link is created once per lookup and reused until the looked-up IPs change.
+// A share link is created once for the looked-up IPs and reused while they stay the same.
 async function fillShareLink(pop, link, copy, status) {
 	const { lookup } = state;
 	try {
-		if (state.share?.body !== lookup.body) {
-			let pending = state.sharePending;
-			if (pending?.body !== lookup.body) {
-				const ips = new URLSearchParams(lookup.body).get("input");
-				const promise = request("/api/shares", jsonRequest({ input: ips }));
-				pending = { body: lookup.body, promise };
-				state.sharePending = pending;
-			}
-			let created;
-			try {
-				created = await pending.promise;
-			} finally {
-				if (state.sharePending === pending) {
-					state.sharePending = null;
+		if (!shareLinks.has(lookup.body)) {
+			const ips = new URLSearchParams(lookup.body).get("input");
+			const creating = request("/api/shares", jsonRequest({ input: ips }))
+				.then((created) => created.path);
+			shareLinks.set(lookup.body, creating);
+			creating.catch(() => {
+				if (shareLinks.get(lookup.body) === creating) {
+					shareLinks.delete(lookup.body);
 				}
-			}
-			if (state.lookup !== lookup) {
-				return;
-			}
-			state.share = { body: lookup.body, path: created.path };
+			});
 		}
+		const path = await shareLinks.get(lookup.body);
 		if (state.lookup !== lookup || state.menu !== "share" || !link.isConnected) {
 			return;
 		}
-		link.value = new URL(state.share.path, window.location.origin).href;
+		link.value = new URL(path, window.location.origin).href;
 		copy.disabled = false;
 		link.select();
 		await writeClipboard(link.value);
@@ -1506,8 +1584,8 @@ function restoreInspectorFocus(hadFocus, focusKey) {
 // whose networks they are on. Each part counts the rows that match every filter except its own, like the
 // filter menus, so a selection keeps its context. Its rows are the filters for those values.
 const FLAG_GROUPS = [
-	{ fam: "none", label: "No flags" },
 	{ fam: "any", label: "Any flag" },
+	{ fam: "none", label: "No flags" },
 	{ fam: "sanctions", label: "Sanctions" },
 	{ fam: "risk", label: "High risk" },
 	{ fam: "anon", label: "Anonymizers" },
@@ -1516,8 +1594,13 @@ const FLAG_GROUPS = [
 	{ fam: "bogon", label: "Not routable" },
 ];
 
-// Groups are ordered by how many IPs of the lookup they match. The order is fixed per lookup, so
-// filtering changes the numbers but never moves a row. Every flag group stays listed: a zero is an
+// Any flag and No flags sum up the whole lookup: they lead, on the label line of the flags.
+function isSummary(group) {
+	return group.fam === "none" || group.fam === "any";
+}
+
+// The other groups are ordered by how many IPs of the lookup they match. The order is fixed per lookup,
+// so filtering changes the numbers but never moves a row. Every flag group stays listed: a zero is an
 // answer too.
 function buildFlagGroups() {
 	return FLAG_GROUPS.map((group) => {
@@ -1526,7 +1609,7 @@ function buildFlagGroups() {
 			: TAG_ORDER.filter((tag) => TAGS.get(tag).fam === group.fam && state.batchTags.has(tag));
 		return { ...group, tags, total: countGroup(state.rows, tags) };
 	}).filter((group) => group.total > 0 || !["any", "bogon"].includes(group.fam))
-		.sort((a, b) => b.total - a.total);
+		.sort((a, b) => isSummary(b) - isSummary(a) || (isSummary(a) ? 0 : b.total - a.total));
 }
 
 function countGroup(rows, tags) {
@@ -1602,8 +1685,10 @@ function ovFlags(groups, base) {
 	const counts = countTags(base);
 	const active = state.filters.tags;
 	return h("div", { class: "ovc-card ovc-flags", "data-active": active.size > 0 },
-		h("div", { class: "ovc-head" }, h("h3", { class: "sub-h", text: "Flags" })),
-		h("ul", { class: "ovc-list" }, groups.map((group) => {
+		h("div", { class: "ovc-head" },
+			h("h3", { class: "sub-h", text: "Flags" }),
+			ovSums(groups.filter(isSummary), base)),
+		h("ul", { class: "ovc-list" }, groups.filter((group) => !isSummary(group)).map((group) => {
 			const meter = h("span", { class: "ovc-meter" });
 			const share = group.count === 0 ? 0 : Math.max(3, (group.count / base.length) * 100);
 			meter.style.setProperty("--w", `${share}%`);
@@ -1632,6 +1717,34 @@ function ovFlags(groups, base) {
 		})));
 }
 
+// Any flag and No flags lead the label line. The rule under it is the whole lookup, split between them
+// like the bar of a list row; what is left of it is the rest, the addresses that are not routable.
+function ovSums(sums, base) {
+	const rest = base.length - sums.reduce((sum, group) => sum + group.count, 0);
+	const part = (count, fam) => {
+		const node = h("span", { "data-fam": fam });
+		node.style.setProperty("--n", count);
+		return node;
+	};
+	const parts = sums.filter(({ count }) => count > 0).map(({ count, fam }) => part(count, fam));
+	if (rest > 0) {
+		parts.push(part(rest));
+	}
+	return [
+		h("ul", { class: "ovc-sums" }, sums.map((group) => {
+			const share = group.count === 0 ? "0%" : pct(group.count, base.length);
+			return h("li", { "data-fam": group.fam, "data-zero": group.count === 0 },
+				groupButton(group, "ovc-sum", [
+					h("span", { class: "ovc-dot" }),
+					h("span", { class: "ovc-label", text: group.label }),
+					steadyCount("strong", group.count, group.total),
+					h("span", { class: "ovc-pct", text: share }),
+				]));
+		})),
+		h("span", { class: "ovc-rule", "aria-hidden": "true" }, parts),
+	];
+}
+
 // A count keeps the width of its unfiltered value, so filtering never rewraps a line of the overview.
 function steadyCount(tag, count, widest) {
 	const node = h(tag, { class: "ovc-steady", text: fmt(count) });
@@ -1651,7 +1764,9 @@ function toggleGroup(tags, on) {
 }
 
 // Every country or network is in the list. The card is as tall as the flags beside it and scrolls inside,
-// so the panel never changes height.
+// so the panel never changes height. A country shows how many of its IPs are flagged. A network is nearly
+// always flagged as a whole or not at all, so its bar alone shows that share; one flagged in part says
+// how much in its tooltip.
 function ovTopCard(key, title) {
 	const facet = FACETS.find((item) => item.key === key);
 	const options = facetOptions(facet).filter(({ value }) => value !== "");
@@ -1659,7 +1774,6 @@ function ovTopCard(key, title) {
 	for (const row of state.rows.filter((item) => matches(item, key) && item.flags.length > 0)) {
 		flagged.set(row[key], (flagged.get(row[key]) || 0) + 1);
 	}
-	const types = new Map(state.rows.map((row) => [row.network, row.category]));
 	const top = options[0]?.count || 1;
 	const rows = options.map(({ value, count }) => {
 		const active = state.filters[key].has(value);
@@ -1669,10 +1783,9 @@ function ovTopCard(key, title) {
 		bar.style.setProperty("--f", `${count === 0 ? 0 : (marked / count) * 100}%`);
 		const name = key === "country"
 			? [countryFlag(state.isos.get(value) || ""), h("span", { class: "ovc-t", text: value })]
-			: [h("span", { class: "ovc-t", text: state.orgs.get(value) || value }),
-				h("span", { class: "mono ovc-asn", text: value })];
-		const type = key === "network" ? types.get(value) : "";
+			: h("span", { class: "ovc-t", text: state.orgs.get(value) || value });
 		const label = `${optionText(facet, value)}: ${fmt(count)} IPs, ${fmt(marked)} flagged`;
+		const share = `${fmt(marked)} of ${fmt(count)} flagged`;
 		return h("button", {
 			class: "ovc-row",
 			type: "button",
@@ -1680,22 +1793,31 @@ function ovTopCard(key, title) {
 			"aria-label": `${label}. ${active ? "Remove filter" : "Filter"}`,
 			"data-zero": count === 0,
 			"data-ov-focus": `${key}:${value}`,
-			"data-tip": key === "network" ? state.orgs.get(value) : value,
-			"data-tip-clip": "",
+			"data-tip": key === "network" ? `${state.orgs.get(value)}: ${share}` : value,
+			"data-tip-clip": key === "country" || marked === 0 || marked === count,
 			onclick: () => toggleFilter(key, value),
 		},
 		h("span", { class: "ovc-rname" }, name),
-		type ? h("span", { class: "ovc-type", text: type }) : null,
-		h("span", { class: "ovc-rn" },
-			marked > 0 ? h("span", { class: "ovc-flagged", text: `${fmt(marked)} flagged` }) : null,
-			h("strong", { text: fmt(count) })),
+		key === "network"
+			? h("span", { class: "mono ovc-asn", text: value })
+			: h("span", { class: "ovc-num", text: marked > 0 ? fmt(marked) : "" }),
+		h("strong", { class: "ovc-num", text: fmt(count) }),
 		bar);
 	});
+	const list = h("div", { class: "ovc-rows", "data-ov-list": key }, rows);
+	if (key === "network") {
+		const widestASN = options.reduce((width, { value }) => Math.max(width, value.length), 0);
+		list.style.setProperty("--asn", widestASN);
+		list.style.setProperty("--ips", fmt(top).length);
+	}
 	return h("div", { class: "ovc-card ovc-top", "data-active": state.filters[key].size > 0 },
 		h("div", { class: "ovc-head" },
-			h("h3", { class: "sub-h" }, title, h("span", { class: "ovc-total", text: fmt(options.length) }))),
+			h("h3", { class: "sub-h" }, title, h("span", { class: "ovc-total", text: fmt(options.length) })),
+			rows.length > 0 ? h("span", { class: "ovc-cols", "aria-hidden": "true" },
+				key === "country" ? h("span", { text: "Flagged" }) : null,
+				h("span", { text: "IPs" })) : null),
 		rows.length > 0
-			? h("div", { class: "ovc-box" }, h("div", { class: "ovc-rows", "data-ov-list": key }, rows))
+			? h("div", { class: "ovc-box" }, list)
 			: h("p", { class: "ovc-empty", text: `No ${title.toLowerCase()} in these results` }));
 }
 
@@ -2034,13 +2156,112 @@ function handleKeydown(event) {
 	}
 }
 
+// ---------- Recent lookups ----------
+
+// The start page lists recent lookups, opened share links included, once the person turns the list on.
+// Each keeps only the IPs of the lookup, line by line; the rest of the text, lines without IPs, and share
+// links themselves are never saved. Entries older than RECENT_MAX_AGE are deleted when the list is read.
+function recentLookups() {
+	const saved = readPreference(RECENT_KEY);
+	if (saved === null) {
+		return null;
+	}
+	const entries = JSON.parse(saved);
+	const since = Date.now() - RECENT_MAX_AGE;
+	const fresh = entries.filter((entry) => entry.at > since);
+	if (fresh.length < entries.length) {
+		savePreference(RECENT_KEY, JSON.stringify(fresh));
+	}
+	return fresh;
+}
+
+function saveRecent(ips, unique, shared = false) {
+	const entries = recentLookups();
+	if (entries === null || ips.length > RECENT_MAX_CHARS) {
+		return;
+	}
+	// The same IPs again move their entry to the top. An opened share link keeps the entry's lines, since a
+	// share carries one IP per line, in canonical form.
+	const sequence = (text) => text.split(/\s/).map(canonicalIP).join(" ");
+	const same = entries.find((entry) => sequence(entry.ips) === sequence(ips));
+	const rest = entries.filter((entry) => entry !== same).slice(0, RECENT_LIMIT - 1);
+	const entry = { ips: shared && same ? same.ips : ips, unique, at: Date.now() };
+	savePreference(RECENT_KEY, JSON.stringify([entry, ...rest]));
+}
+
+// Turning the list on also clears it; turning it off deletes everything saved.
+function setRecent(on) {
+	if (!savePreference(RECENT_KEY, on ? "[]" : null)) {
+		showToast("Browser storage is unavailable");
+		return;
+	}
+	renderRecent();
+	$("[data-recent-toggle]", recentNode).focus();
+}
+
+function renderRecent() {
+	const entries = recentLookups();
+	const action = (text, onclick, toggle) => h("button", {
+		class: "btn btn-quiet", type: "button", "data-recent-toggle": toggle, text, onclick,
+	});
+	const shown = state.allRecent ? entries : entries?.slice(0, RECENT_PREVIEW);
+	const list = shown?.length > 0 && h("ul", { class: "recent-list" }, shown.map((entry) => h("li", {},
+		h("button", {
+			class: "recent-item",
+			type: "button",
+			onclick() {
+				replaceDraft(entry.ips);
+				void submitLookup();
+			},
+		},
+		h("span", { class: "recent-ips mono", text: entry.ips.split("\n", 1)[0] }),
+		h("span", {
+			class: "recent-meta",
+			text: `${plural(entry.unique, "unique IP")} · ${recentTime.format(entry.at)}`,
+		})))));
+	fill(recentNode,
+		h("div", { class: "recent-head" },
+			h("h2", { class: "h", id: "recent-title", text: "Recent lookups" }),
+			list && action("Clear", () => setRecent(true)),
+			action(entries ? "Turn off" : "Turn on", () => setRecent(!entries), true)),
+		list || h("p", {
+			class: "recent-note",
+			text: entries
+				? "Your lookups will appear here. Only their IPs are saved, in this browser."
+				: "Off. When on, the IPs of your lookups are saved in this browser.",
+		}),
+		entries?.length > RECENT_PREVIEW && h("button", {
+			class: "btn btn-quiet recent-more",
+			type: "button",
+			text: state.allRecent ? "Show fewer" : `Show all ${entries.length}`,
+			onclick() {
+				state.allRecent = !state.allRecent;
+				renderRecent();
+			},
+		}));
+}
+
+// The IPs on each line of the text that has any, in order and separated by spaces.
+function ipLines(text, found) {
+	const lines = new Map();
+	for (const { ip, start } of found) {
+		const line = text.lastIndexOf("\n", start);
+		lines.set(line, lines.has(line) ? `${lines.get(line)} ${ip}` : ip);
+	}
+	return [...lines.values()].join("\n");
+}
+
 // ---------- Preferences ----------
 
 function overviewPreferred() {
+	return readPreference(OVERVIEW_KEY) !== "closed";
+}
+
+function readPreference(key) {
 	try {
-		return localStorage.getItem(OVERVIEW_KEY) !== "closed";
+		return localStorage.getItem(key);
 	} catch {
-		return true;
+		return null;
 	}
 }
 
@@ -2051,8 +2272,9 @@ function savePreference(key, value) {
 		} else {
 			localStorage.setItem(key, value);
 		}
+		return true;
 	} catch {
-		// Browser settings can block storage. The preference still applies to this page.
+		return false;
 	}
 }
 
@@ -2112,7 +2334,9 @@ function showToast(message) {
 // ---------- Tooltip ----------
 
 // One tooltip for the whole page: hover, keyboard focus, or a tap shows an element's data-tip. Elements
-// marked data-tip-clip only show it while their text is cut off.
+// marked data-tip-clip only show it while their text is cut off. A flag's definition carries the flag's
+// name and opens beside it, toward the middle of the screen; other tips, and flags with no room at
+// either side, open below or above.
 let tipTarget = null;
 let tipTimer = 0;
 
@@ -2125,17 +2349,46 @@ function showTip(target, delay = 0) {
 		return;
 	}
 	tipTimer = window.setTimeout(() => {
-		tip.textContent = target.dataset.tip;
+		const flag = target.dataset.tipFlag;
+		if (flag) {
+			tip.dataset.fam = target.dataset.fam;
+			tip.replaceChildren(h("strong", { class: "tip-flag", text: flag }),
+				h("span", { class: "tip-text", text: target.dataset.tip }));
+		} else {
+			delete tip.dataset.fam;
+			tip.textContent = target.dataset.tip;
+		}
 		tip.style.setProperty("--x", "0px");
 		tip.hidden = false;
 		target.setAttribute("aria-describedby", tip.id);
 		const rect = target.getBoundingClientRect();
 		const box = tip.getBoundingClientRect();
-		const below = rect.bottom + 6 + box.height <= window.innerHeight;
-		const left = Math.min(Math.max(8, rect.left + (rect.width - box.width) / 2),
-			window.innerWidth - 8 - box.width);
-		tip.style.setProperty("--x", `${left}px`);
-		tip.style.setProperty("--y", `${below ? rect.bottom + 6 : rect.top - 6 - box.height}px`);
+		const [width, height] = [window.innerWidth, window.innerHeight];
+		const fitsRight = rect.right + 9 + box.width <= width - 8;
+		const fitsLeft = rect.left - 9 - box.width >= 8;
+		let side;
+		if (flag && (fitsRight || fitsLeft)) {
+			// The details panel is docked at the right edge, so its flags explain themselves to the left.
+			const preferRight = !target.closest(".inspector") && rect.left + rect.width / 2 < width / 2;
+			side = (preferRight ? fitsRight : !fitsLeft) ? "right" : "left";
+			const left = side === "right" ? rect.right + 9 : rect.left - 9 - box.width;
+			const top = Math.min(Math.max(8, rect.top + rect.height / 2 - 17), height - 8 - box.height);
+			tip.style.setProperty("--x", `${left}px`);
+			tip.style.setProperty("--y", `${top}px`);
+			tip.style.setProperty("--arrow-y", `${rect.top + rect.height / 2 - top}px`);
+		} else {
+			side = rect.bottom + 6 + box.height <= height ? "below" : "above";
+			const left = Math.min(Math.max(8, rect.left + (rect.width - box.width) / 2),
+				width - 8 - box.width);
+			const top = side === "below" ? rect.bottom + 6 : rect.top - 6 - box.height;
+			tip.style.setProperty("--x", `${left}px`);
+			tip.style.setProperty("--y", `${top}px`);
+		}
+		tip.dataset.side = side;
+		if (!reducedMotion.matches) {
+			tip.animate([{ opacity: 0, translate: TIP_SHIFT[side] }, { opacity: 1, translate: "0 0" }],
+				{ duration: 160, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+		}
 	}, delay);
 }
 
@@ -2263,7 +2516,7 @@ function copyButton(text, label) {
 
 function tagAttrs(tag) {
 	const { fam, tier, about } = TAGS.get(tag);
-	return { "data-fam": fam, "data-tier": tier, "data-tip": about };
+	return { "data-fam": fam, "data-tier": tier, "data-tip": about, "data-tip-flag": tag };
 }
 
 function tagLabel(tag) {

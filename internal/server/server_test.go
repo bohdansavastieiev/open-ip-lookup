@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/config"
 	"github.com/bohdansavastieiev/open-ip-lookup/internal/dataset"
@@ -203,6 +204,41 @@ func TestStatic_ServesAppAssetWithoutLongCache(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, res.Code)
 	assert.Equal(t, staticCacheControl, res.Header().Get("Cache-Control"))
+}
+
+func TestHome_UsesMatchingVersionedAssets(t *testing.T) {
+	srv := newTestServer(t, &fakeLookupService{})
+	res := httptest.NewRecorder()
+	srv.httpServer.Handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	require.Equal(t, http.StatusOK, res.Code)
+	page := res.Body.String()
+	for _, name := range []string{"styles.css", "theme.js", "app.js"} {
+		assert.Contains(t, page, `"`+srv.assetPath+name+`"`)
+	}
+	for _, name := range []string{"theme.js", "app.js", "ipinput.js"} {
+		asset := httptest.NewRecorder()
+		srv.httpServer.Handler.ServeHTTP(asset, httptest.NewRequest(http.MethodGet, srv.assetPath+name, nil))
+		assert.Equal(t, http.StatusOK, asset.Code, name)
+		assert.Contains(t, asset.Header().Get("Content-Type"), "javascript", name)
+	}
+}
+
+func TestVersionedAssetPath_ChangesWhenAssetChanges(t *testing.T) {
+	assets := fstest.MapFS{
+		"styles.css": {Data: []byte(".icon { width: 16px; }")},
+		"ipinput.js": {Data: []byte("export const version = 1;")},
+	}
+	original, err := versionedAssetPath(assets)
+	require.NoError(t, err)
+	assets["styles.css"].Data = []byte(".icon { width: 20px; }")
+	newCSS, err := versionedAssetPath(assets)
+	require.NoError(t, err)
+	assert.NotEqual(t, original, newCSS)
+	assets["ipinput.js"].Data = []byte("export const version = 2;")
+	newModule, err := versionedAssetPath(assets)
+	require.NoError(t, err)
+	assert.NotEqual(t, newCSS, newModule)
 }
 
 func TestStatic_DoesNotListDirectories(t *testing.T) {

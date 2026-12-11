@@ -60,7 +60,10 @@
   --toast-bg: light-dark(oklch(0.22 0.06 260), oklch(0.94 0.02 230));
   --toast-ink: light-dark(oklch(0.98 0.008 240), oklch(0.15 0.04 258));
   --ov-track: light-dark(oklch(0.86 0.03 252 / 0.6), oklch(0.8 0.06 240 / 0.14));
-  --ov-rest: light-dark(oklch(0.7 0.03 254), oklch(0.52 0.04 252));
+  --ov-none: light-dark(oklch(0.56 0.146 155), oklch(0.79 0.177 155));
+  --ov-none-ink: light-dark(oklch(0.43 0.116 155), oklch(0.86 0.141 155));
+  --ov-any: light-dark(oklch(0.58 0.224 10), oklch(0.76 0.205 9));
+  --ov-any-ink: light-dark(oklch(0.46 0.181 10), oklch(0.84 0.145 9));
 
   --brand-top: light-dark(oklch(0.29 0.1 257 / 0.95), oklch(0.205 0.05 257 / 0.78));
   --brand-bot: light-dark(oklch(0.24 0.092 260 / 0.95), oklch(0.165 0.044 260 / 0.76));
@@ -104,14 +107,6 @@
   --f-none-ink: light-dark(oklch(0.4 0.048 258), oklch(0.86 0.028 246));
   --f-none-line: light-dark(oklch(0.79 0.034 254 / 0.82), oklch(0.5 0.048 254 / 0.52));
 
-  --solid-sanc-top: oklch(0.88 0.165 90);
-  --solid-sanc-bot: oklch(0.8 0.175 84);
-  --solid-sanc-line: oklch(0.72 0.16 84);
-  --solid-sanc-ink: oklch(0.22 0.06 74);
-  --solid-risk-top: light-dark(oklch(0.53 0.215 24), oklch(0.76 0.19 22));
-  --solid-risk-bot: light-dark(oklch(0.46 0.21 22), oklch(0.66 0.2 20));
-  --solid-risk-line: light-dark(oklch(0.43 0.2 22), oklch(0.82 0.14 22 / 0.6));
-  --solid-risk-ink: light-dark(oklch(0.99 0.01 24), oklch(0.16 0.055 22));
   --lbl-sheen: light-dark(oklch(1 0 0 / 0.3), oklch(1 0 0 / 0.05));
 
   --radius: 10px;
@@ -123,8 +118,10 @@
 
 /* ---------- Base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
+/* The page does not stretch past its ends, so the sticky top bar never pulls away from the top. */
 html {
   -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scrollbar-color: var(--line-strong) transparent;
+  overscroll-behavior-y: none;
 }
 body {
   margin: 0;
@@ -299,7 +296,9 @@ body[data-busy] .progress {
   width: 100%; max-width: 1480px; margin: 0 auto; padding: 20px 24px;
 }
 body[data-phase="results"] .start { display: contents; }
-body[data-phase="results"] .you, body[data-phase="results"] .legend { display: none; }
+body[data-phase="results"] :is(.you, .recent, .legend) { display: none; }
+.primary { display: grid; gap: 20px; min-width: 0; }
+body[data-phase="results"] .primary { display: contents; }
 .panel, .table-wrap {
   background: var(--surface); backdrop-filter: blur(24px) saturate(140%);
   border: 1px solid var(--line); border-radius: var(--radius);
@@ -330,7 +329,7 @@ body[data-phase="results"] .you, body[data-phase="results"] .legend { display: n
   display: block; width: 100%; margin: 0; padding: 12px 14px; border: 0;
   font: 400 0.8125rem/1.6 var(--mono); font-variant-ligatures: none; letter-spacing: 0;
   white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
-  overflow-x: hidden; overflow-y: scroll; overscroll-behavior: none; scrollbar-width: thin;
+  overflow-x: hidden; overflow-y: scroll; scrollbar-width: thin;
 }
 .editor textarea {
   position: relative; height: 304px; min-height: 120px; max-height: 70dvh; resize: vertical;
@@ -393,6 +392,37 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
 .legend-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 28px; }
 .legend-item p { margin-top: 6px; color: var(--ink-2); font-size: 0.8125rem; }
 
+/* Recent lookups */
+.recent { padding: 14px 16px 16px; }
+.recent-head { display: flex; align-items: center; gap: 4px; margin: -4px -8px 0 0; }
+.recent-head .h { margin-right: auto; }
+.recent-note { margin-top: 6px; color: var(--ink-3); font-size: 0.8125rem; }
+.recent-list { margin: 8px -8px -6px; padding: 0; list-style: none; }
+.recent-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 16px;
+  width: 100%; padding: 7px 8px; text-align: left;
+  background: transparent; border: 0; border-radius: var(--radius-ctl); transition: background-color 0.15s;
+}
+.recent-item:hover { background: var(--hover); }
+.recent-ips {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 0.8125rem;
+}
+.recent-meta { color: var(--ink-3); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.recent-more { margin: 8px 0 -6px -12px; }
+
+/* Loading screen for a shared link */
+.loading { display: none; }
+:root[data-loading] .loading {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  padding: 48px 24px; color: var(--ink-2); font-size: 0.875rem;
+}
+:root[data-loading] :is(.start, .results, .legal, .trigger, .bar-new) { display: none; }
+.spinner {
+  width: 28px; height: 28px; border: 3px solid var(--line-strong); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { rotate: 360deg; } }
+
 /* ---------- Flag labels ---------- */
 .lbl {
   display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px;
@@ -420,21 +450,15 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
 [data-fam="none"], [data-fam="bogon"] {
   --l: var(--f-none); --l-bg: var(--f-none-bg); --l-ink: var(--f-none-ink); --l-line: var(--f-none-line);
 }
-[data-fam="any"] { --l: var(--ink); }
-.lbl[data-tier="solid"][data-fam="sanctions"] {
-  --lbl-inset: inset 0 1px 0 oklch(1 0 0 / 0.45);
-  background: linear-gradient(180deg, var(--solid-sanc-top), var(--solid-sanc-bot));
-  border-color: var(--solid-sanc-line); color: var(--solid-sanc-ink);
-}
-.lbl[data-tier="solid"][data-fam="risk"] {
-  --lbl-inset: inset 0 1px 0 oklch(1 0 0 / 0.3);
-  background: linear-gradient(180deg, var(--solid-risk-top), var(--solid-risk-bot));
-  border-color: var(--solid-risk-line); color: var(--solid-risk-ink);
-}
-.lbl[data-tier="possible"] {
+/* No flags and Any flag sum up the lookup. In the overview and on their filter chips they have colors of
+   their own, in hues that no flag family uses. */
+.ov [data-fam="none"], .fchip[data-fam="none"] { --l: var(--ov-none); --l-ink: var(--ov-none-ink); }
+.ov [data-fam="any"], .fchip[data-fam="any"] { --l: var(--ov-any); --l-ink: var(--ov-any-ink); }
+/* A flag looks the same wherever it appears: table and details labels, overview tags, filter chips. */
+:is(.lbl, .ovc-tag, .fchip[data-flag])[data-tier="possible"] {
   --lbl-inset: 0 0 0 0 transparent; background: transparent; border-style: dashed;
 }
-.lbl[data-fam="bogon"] {
+:is(.lbl, .ovc-tag, .fchip[data-flag])[data-fam="bogon"] {
   background-image: repeating-linear-gradient(
     135deg, transparent 0 4px, color-mix(in oklch, var(--f-none) 24%, transparent) 4px 5px
   );
@@ -503,7 +527,6 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
 .fchip[data-flag] {
   color: var(--l-ink); background: var(--l-bg); border-color: var(--l-line); font-weight: 600;
 }
-.fchip[data-flag][data-tier="possible"] { background: transparent; border-style: dashed; }
 .fchip[data-flag]:hover { border-color: var(--l); }
 .showing[data-idle], .clear-all[data-idle] { visibility: hidden; }
 
@@ -521,9 +544,40 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
   border-right: 1px solid var(--line);
 }
 .ovc-card:last-child { border-right: 0; }
-.ovc-head { display: flex; align-items: center; gap: 10px; min-height: 24px; margin-bottom: 4px; }
-.ovc-head .sub-h { display: flex; align-items: baseline; gap: 7px; line-height: 20px; }
+.ovc-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 17px; height: 24px; margin-bottom: 4px;
+  line-height: 24px;
+}
+.ovc-head .sub-h { display: flex; align-items: baseline; gap: 7px; }
 .ovc-total { color: var(--ink); font-size: 0.8125rem; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+/* Keep the summary centered over the bar while Flags stays aligned with the list below. */
+.ovc-flags { container: flags-overview / inline-size; }
+.ovc-flags .ovc-head {
+  display: grid; grid-template-columns: 1fr minmax(0, max-content) 1fr;
+  height: auto; gap: 3px 0; margin-bottom: 7px;
+}
+@container flags-overview (inline-size < 25rem) {
+  .ovc-flags .ovc-head { grid-template-columns: minmax(0, 1fr); }
+}
+.ovc-sums { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 10px; min-width: 0; }
+.ovc-sum {
+  display: flex; align-items: center; gap: 7px; height: 24px; padding: 0 7px; white-space: nowrap;
+  font-size: 0.78125rem; color: var(--ink); background: transparent; border: 0; border-radius: 5px;
+}
+.ovc-sum strong { font-size: 0.8125rem; font-weight: 700; }
+.ovc-sum .ovc-pct { font-weight: 650; color: var(--l-ink); }
+.ovc-sum:hover:not(:disabled) { background: var(--hover); }
+.ovc-sum[aria-pressed="true"] {
+  background: var(--select); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--l) 55%, transparent);
+}
+.ovc-sum:disabled { cursor: default; }
+.ovc-sums [data-zero] { opacity: 0.5; }
+.ovc-rule {
+  grid-column: 1 / -1; display: flex; gap: 2px; height: 4px; border-radius: 2px; overflow: hidden;
+  background: var(--ov-track);
+}
+.ovc-rule span { flex: var(--n) 0 0; border-radius: 1px; background: var(--l); }
+.ovc-rule span:not([data-fam]) { background: transparent; }
 
 .ovc-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--l); }
 [data-fam="bogon"] > button > .ovc-dot { background: transparent; box-shadow: inset 0 0 0 2px var(--l); }
@@ -545,16 +599,15 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
 .ovc-label { font-weight: 550; white-space: nowrap; }
 .ovc-n { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .ovc-pct { color: var(--ink-3); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.ovc-none { grid-column: span 2; color: var(--ink-3); font-size: 0.75rem; }
-.ovc-track { height: 4px; border-radius: 2px; background: var(--ov-track); overflow: hidden; }
+.ovc-none { grid-column: 3; justify-self: end; color: var(--ink-3); font-size: 0.75rem; }
+.ovc-track { grid-column: 5; height: 4px; border-radius: 2px; background: var(--ov-track); overflow: hidden; }
 .ovc-meter { display: block; height: 100%; width: var(--w, 0%); border-radius: 2px; background: var(--l); }
-.ovc-tags { display: flex; flex-wrap: wrap; gap: 3px 4px; min-width: 0; padding: 3px 0; }
+.ovc-tags { display: flex; flex-wrap: wrap; gap: 7px 4px; min-width: 0; padding: 3px 0; }
 .ovc-tag {
   display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px;
   font-size: 0.6875rem; font-weight: 600; white-space: nowrap; color: var(--l-ink); background: var(--l-bg);
   border: 1px solid var(--l-line); border-radius: 4px; transition: box-shadow 0.15s, opacity 0.15s;
 }
-.ovc-tag[data-tier="possible"] { background: transparent; border-style: dashed; }
 .ovc-tag b { font-weight: 700; font-variant-numeric: tabular-nums; }
 .ovc-tag:hover { box-shadow: 0 0 0 1px var(--l); }
 .ovc-tag[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ring-gap), 0 0 0 3.5px var(--l); }
@@ -581,45 +634,82 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
 .ov-sum-item[aria-pressed="mixed"] { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ov-sum [data-zero] { opacity: 0.5; }
 
-/* Countries and networks: neutral bars, bright for the flagged share, so no flag color is borrowed. */
-.ovc-box { position: relative; flex: 1; min-height: 116px; }
-.ovc-rows, .table-wrap { scrollbar-color: color-mix(in oklch, var(--ink-3) 50%, transparent) transparent; }
+/* Countries and networks: a bar per row, in the colors of Any flag for the flagged share and of No flags
+   for the rest, with a hairline between the two so the split never depends on telling the hues apart. */
+.ovc-top { --row: 27px; --col-flagged: 46px; --col-ips: 28px; }
+/* The label line takes the list's width and scrollbar gutter, so its column labels sit over the numbers. */
+.ovc-top .ovc-head {
+  margin: 0 -8px 0 -6px; padding: 0 8px 0 6px; overflow: hidden; scrollbar-gutter: stable;
+}
+.ovc-cols {
+  display: flex; gap: 12px; margin-left: auto;
+  color: var(--ink-3); font-size: 0.6875rem; font-weight: 500; text-align: right;
+}
+.ovc-cols span { width: var(--col-ips); }
+.ovc-cols span:nth-last-child(2) { width: var(--col-flagged); }
+/* A list fills its card down to the card's padding, the same on every lookup. Every line of the flags is
+   as tall as a list row, and the flags card adds 14px to them, under its label line and at its end,
+   so a list is always a whole number of rows plus 13px tall: the line above it and 12px of a cut row.
+   The cut shows that more rows follow, and scrolling stops on whole rows. */
+.ovc-box { position: relative; flex: 1; min-height: calc(4 * var(--row) + 13px); }
 .ovc-rows {
-  position: absolute; inset: 0 -8px 0 -6px; display: flex; flex-direction: column;
-  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  position: absolute; inset: 0 -8px 0 -6px;
+  display: flex; flex-direction: column; padding-bottom: 12px; border-top: 1px solid transparent;
+  overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-gutter: stable;
+  --thumb: color-mix(in oklch, var(--ink-3) 70%, transparent);
+  animation: ovc-scrolled linear both; animation-timeline: scroll(self); animation-range: 0 6px;
 }
+/* A line under the label line while rows are scrolled under it. */
+@keyframes ovc-scrolled { to { border-top-color: var(--line-strong); } }
+/* With a pointer, the scrollbar shows only while the list is in use. */
+@media (hover: hover) {
+  .ovc-rows:not(:hover, :focus-within) { --thumb: transparent; }
+}
+/* Chromium puts arrow buttons on a thin scrollbar, so there the thumb is drawn alone, which takes
+   undoing the page's scrollbar color. Firefox gets the standard thin scrollbar. */
+.ovc-rows, .ovc-top .ovc-head { scrollbar-color: auto; }
+.ovc-rows::-webkit-scrollbar, .ovc-top .ovc-head::-webkit-scrollbar { width: 8px; }
+.ovc-rows::-webkit-scrollbar-thumb {
+  background: var(--thumb) padding-box; border: 2px solid transparent; border-radius: 4px;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .ovc-rows, .ovc-top .ovc-head { scrollbar-width: thin; }
+  .ovc-rows { scrollbar-color: var(--thumb) transparent; }
+}
+.table-wrap { scrollbar-color: color-mix(in oklch, var(--ink-3) 50%, transparent) transparent; }
 .ovc-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 3px 8px;
-  flex: none; width: 100%; padding: 4px 6px 5px; text-align: left;
-  font-size: 0.78125rem; line-height: 1.3; color: var(--ink); background: transparent; border: 0;
-  border-radius: 5px;
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--col-flagged) var(--col-ips);
+  align-items: center; gap: 2px 12px; flex: none; width: 100%; height: var(--row); padding: 2px 8px 4px 6px;
+  text-align: left; font-size: 0.78125rem; line-height: 16px; color: var(--ink);
+  background: transparent; border: 0; border-radius: 5px; scroll-snap-align: start;
 }
+/* A network row gives its name all the room: the ASN column is as wide as the longest ASN of the lookup
+   and the count as its widest number. */
+[data-ov-list="network"] .ovc-row { grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 10px; }
 .ovc-row:hover { background: var(--hover); }
+.ovc-row:focus-visible { outline-offset: -2px; }
 .ovc-row[aria-pressed="true"] { background: var(--select); box-shadow: inset 2px 0 0 var(--accent); }
 .ovc-row[data-zero] { opacity: 0.45; }
 .ovc-card[data-active] .ovc-row[aria-pressed="false"] { opacity: 0.6; }
 .ovc-card[data-active] .ovc-row[aria-pressed="false"]:hover { opacity: 1; }
-.ovc-rname { display: flex; align-items: center; gap: 0; min-width: 0; white-space: nowrap; }
+.ovc-rname { display: flex; align-items: center; min-width: 0; white-space: nowrap; }
 .ovc-rname .cc { flex: none; }
 .ovc-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ovc-asn { flex: none; margin-left: 6px; color: var(--ink-3); font-size: 0.6875rem; }
-.ovc-type { color: var(--ink-3); font-size: 0.6875rem; white-space: nowrap; }
-.ovc-rn {
-  display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.ovc-rn strong { min-width: 22px; text-align: right; font-weight: 650; }
-.ovc-flagged { color: var(--ink-2); font-size: 0.6875rem; }
+.ovc-asn { width: calc(var(--asn) * 1ch); color: var(--ink-3); font-size: 0.6875rem; }
+[data-ov-list="network"] .ovc-num { width: calc(max(2, var(--ips)) * 1ch); }
+.ovc-num { color: var(--ink-2); text-align: right; font-variant-numeric: tabular-nums; }
+strong.ovc-num { color: var(--ink); font-weight: 650; }
 .ovc-bar {
   grid-column: 1 / -1; position: relative; height: 3px; border-radius: 2px; background: var(--ov-track);
   overflow: hidden;
 }
 .ovc-bar::before {
   content: ""; position: absolute; inset: 0 auto 0 0; width: var(--w); border-radius: 2px;
-  background: var(--ov-rest);
+  background: var(--ov-none);
 }
 .ovc-bar-f {
   position: absolute; inset: 0 auto 0 0; z-index: 1; width: calc(var(--w) * var(--f) / 100%);
-  background: var(--ink);
+  background: var(--ov-any); box-shadow: 1px 0 0 var(--ring-gap);
 }
 .ovc-empty { padding: 6px 0; color: var(--ink-3); font-size: 0.8125rem; }
 
@@ -646,8 +736,12 @@ tr:not([data-fam="none"], [data-fam="bogon"]) .c-ip-cell .ip::before {
   .ovc-card:last-child { border-top: 0; border-bottom: 0; }
   .ovc-group { grid-template-columns: minmax(0, 1fr); }
   .ovc-tags { padding: 0 0 6px 16px; }
+  .ovc-head { height: auto; }
   .ovc-box { min-height: 0; }
-  .ovc-rows { position: relative; inset: auto; max-height: 160px; margin: 0 -8px 0 -6px; }
+  .ovc-rows {
+    position: relative; inset: auto; height: auto; max-height: calc(5 * var(--row) + 13px);
+    margin: 0 -8px 0 -6px;
+  }
 }
 
 /* Popovers */
@@ -894,12 +988,35 @@ tr:hover .row-copy, tr:focus-within .row-copy, tr[aria-current="true"] .row-copy
 /* ---------- Tooltip ---------- */
 /* The only tooltip style: opaque, shown on hover after a short pause, on keyboard focus, or on a tap. */
 .tip {
+  --tip-bg: light-dark(oklch(1 0 0), oklch(0.255 0.032 258));
   position: fixed; left: var(--x, 0); top: var(--y, 0); z-index: 100; max-width: 320px; padding: 7px 10px;
-  font-size: 0.75rem; line-height: 1.45; text-wrap: pretty; color: var(--ink); pointer-events: none;
-  background: light-dark(oklch(0.99 0.004 250), oklch(0.23 0.034 258));
-  border: 1px solid var(--line-strong); border-radius: var(--radius-ctl);
-  box-shadow: 0 10px 28px -8px var(--shadow);
+  font-size: 0.75rem; line-height: 1.5; text-wrap: pretty; color: var(--ink); pointer-events: none;
+  background: var(--tip-bg); border: 1px solid var(--line-strong); border-radius: 9px;
+  box-shadow: 0 1px 2px var(--shadow),
+    0 16px 36px -14px light-dark(oklch(0.24 0.05 258 / 0.28), oklch(0.02 0.02 262 / 0.8));
 }
+/* A flag's definition: tinted with the flag's own label color, with a pointer to the flag. The tint is
+   mixed in oklab over a near-neutral ground so every family, yellow included, keeps its hue. */
+.tip[data-fam] {
+  --tip-bg: light-dark(oklch(1 0 0), oklch(0.25 0.012 258));
+  --tip-tint: light-dark(color-mix(in oklab, var(--l-bg) 50%, transparent),
+    color-mix(in oklab, var(--l-bg) 65%, transparent));
+  width: 272px; max-width: none; padding: 8px 11px 10px; color: var(--ink-2);
+  background: linear-gradient(var(--tip-tint), var(--tip-tint)), var(--tip-bg);
+  border-color: color-mix(in oklab, var(--l) 45%, transparent);
+}
+.tip[data-fam]:is([data-side="right"], [data-side="left"])::after {
+  content: ""; position: absolute; top: var(--arrow-y); width: 9px; height: 9px; rotate: 45deg;
+  translate: 0 -50%; background: inherit; border: inherit;
+}
+.tip[data-fam][data-side="right"]::after { left: -5.5px; border-top: 0; border-right: 0; }
+.tip[data-fam][data-side="left"]::after { right: -5.5px; border-bottom: 0; border-left: 0; }
+.tip-flag {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 2px;
+  font-size: 0.78rem; font-weight: 650; color: var(--l-ink);
+}
+.tip-flag::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--l); }
+.tip-text { display: block; }
 
 /* ---------- Toast ---------- */
 .toast {
@@ -923,7 +1040,7 @@ tr:hover .row-copy, tr:focus-within .row-copy, tr[aria-current="true"] .row-copy
   border-bottom: 1px solid var(--line-strong); transition: color 0.15s, border-color 0.15s;
 }
 .legal a:hover { color: var(--ink); border-bottom-color: var(--ink-2); }
-.table-wrap .legal { max-width: none; margin: 0; padding: 12px 14px 14px; }
+body[data-phase="results"] .legal { max-width: 1840px; padding-inline: 20px; }
 
 /* ---------- Desktop locked scroll shell ---------- */
 @media (width >= 1180px) and (height >= 620px) {
@@ -969,6 +1086,7 @@ tr:hover .row-copy, tr:focus-within .row-copy, tr[aria-current="true"] .row-copy
   .composer-foot { padding: 10px 12px 12px; }
   .composer-actions { width: 100%; flex-wrap: wrap; }
   .composer-actions .btn-primary { flex: 1; }
+  .recent-item { grid-template-columns: minmax(0, 1fr); }
   .legend-grid { grid-template-columns: minmax(0, 1fr); }
   .search { flex: 1 1 100%; max-width: none; }
   .sort-field { display: inline-flex; }
@@ -994,11 +1112,9 @@ body[data-phase="results"] { height: auto; overflow: visible; }
 html { scroll-padding-top: calc(var(--bar-h) + var(--chrome-h, 0px) + 34px); }
 .results { flex: none; min-height: auto; }
 .results thead { --head-top: calc(var(--bar-h) + var(--chrome-h, 0px)); }
-/* At least a screen tall (plus the card's top border), so the header can always reach its sticky place and a
-   short result never scrolls the page back and moves the toolbar. */
+/* --hold keeps the page where it is while a shorter row set renders (see holdTable). */
 .table-scroll {
-  flex: none; min-height: calc(100dvh - var(--bar-h) - var(--chrome-h, 0px) + 1px); max-height: none;
-  overflow: visible;
+  flex: none; min-height: 0; max-height: none; overflow: visible; padding-bottom: calc(16px + var(--hold, 0px));
 }
 .table-wrap { flex: none; min-height: auto; max-height: none; overflow: clip; }
 .filter-line[hidden] { display: none; }

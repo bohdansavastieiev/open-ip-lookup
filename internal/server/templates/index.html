@@ -8,9 +8,9 @@
   <link rel="icon" type="image/png" sizes="64x64" href="/static/icons/favicon.png">
   <link rel="preload" href="/static/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/JetBrainsMono.woff2" as="font" type="font/woff2" crossorigin>
-  <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/styles.css">
-  <script type="module" src="/static/app.js"></script>
+  <script src="{{.AssetPath}}theme.js"></script>
+  <link rel="stylesheet" href="{{.AssetPath}}styles.css">
+  <script type="module" src="{{.AssetPath}}app.js"></script>
 </head>
 <body data-phase="idle">
   <svg class="sprite" aria-hidden="true">
@@ -60,51 +60,55 @@
   </header>
   <div class="progress" aria-hidden="true"></div>
 
-  <main class="main" data-main>
+  <main class="main">
     <div class="start">
-      <section class="panel composer" id="composer" aria-labelledby="composer-title">
-        <form
-          action="/api/lookup"
-          method="post"
-          autocomplete="off"
-          data-lookup-form
-          data-max-body-bytes="{{.MaxLookupBodyBytes}}"
-        >
-          <div class="composer-head">
-            <label class="h" id="composer-title" for="lookup-input">Paste IPs or any text that contains them</label>
-            <span class="composer-limit">Up to 500 unique IPs per lookup</span>
-            <button class="icon-btn drawer-only" type="button" data-close-drawer aria-label="Close">
-              <svg class="i"><use href="#i-x"/></svg>
-            </button>
-          </div>
-          <div class="editor">
-            <div class="backdrop" data-backdrop aria-hidden="true"></div>
-            <textarea
-              id="lookup-input"
-              name="input"
-              spellcheck="false"
-              autocapitalize="off"
-              autocomplete="off"
-              data-lookup-input
-              placeholder="Paste IPs here to get Geo/ASN and flags."
-            ></textarea>
-          </div>
-          <div class="composer-foot">
-            <p class="readout" data-readout></p>
-            <p class="sr-only" role="status" aria-live="polite" data-live-status></p>
-            <div class="composer-actions">
-              <button class="btn btn-quiet drawer-only" type="button" data-revert hidden>Revert changes</button>
-              <button class="btn btn-quiet" type="button" data-clear hidden>Clear</button>
-              <button class="btn drawer-only" type="button" data-close-drawer>Close</button>
-              <button class="btn btn-primary" type="submit" data-submit disabled>Look up</button>
+      <div class="primary">
+        <section class="panel composer" id="composer" aria-labelledby="composer-title">
+          <form
+            action="/api/lookup"
+            method="post"
+            autocomplete="off"
+            data-lookup-form
+            data-max-body-bytes="{{.MaxLookupBodyBytes}}"
+          >
+            <div class="composer-head">
+              <label class="h" id="composer-title" for="lookup-input">Paste IPs or any text that contains them</label>
+              <span class="composer-limit">Up to 500 unique IPs per lookup</span>
+              <button class="icon-btn drawer-only" type="button" data-close-drawer aria-label="Close">
+                <svg class="i"><use href="#i-x"/></svg>
+              </button>
             </div>
-          </div>
-          <p class="privacy">
-            <svg class="i"><use href="#i-lock"/></svg>
-            Only the IPs are sent. The rest of the text stays in this browser.
-          </p>
-        </form>
-      </section>
+            <div class="editor">
+              <div class="backdrop" data-backdrop aria-hidden="true"></div>
+              <textarea
+                id="lookup-input"
+                name="input"
+                spellcheck="false"
+                autocapitalize="off"
+                autocomplete="off"
+                data-lookup-input
+                placeholder="Paste IPs here to get Geo/ASN and flags."
+              ></textarea>
+            </div>
+            <div class="composer-foot">
+              <p class="readout" data-readout></p>
+              <p class="sr-only" role="status" aria-live="polite" data-live-status></p>
+              <div class="composer-actions">
+                <button class="btn btn-quiet drawer-only" type="button" data-revert hidden>Revert changes</button>
+                <button class="btn btn-quiet" type="button" data-clear hidden>Clear</button>
+                <button class="btn drawer-only" type="button" data-close-drawer>Close</button>
+                <button class="btn btn-primary" type="submit" data-submit disabled>Look up</button>
+              </div>
+            </div>
+            <p class="privacy">
+              <svg class="i"><use href="#i-lock"/></svg>
+              Only the IPs are sent. The rest of the text stays in this browser.
+            </p>
+          </form>
+        </section>
+
+        <section class="panel recent" aria-labelledby="recent-title" data-recent></section>
+      </div>
 
       <aside class="panel you" aria-labelledby="you-title">
         <h2 class="h" id="you-title">Your IP address</h2>
@@ -113,13 +117,13 @@
 
       <section class="panel legend" aria-labelledby="legend-title">
         <h2 class="h" id="legend-title">Flag reference</h2>
-        <p class="legend-intro">Solid or tinted: listed. Dashed: possible. Hatched: not publicly routable.</p>
+        <p class="legend-intro">Tinted: listed. Dashed: possible or weak. Hatched: not publicly routable.</p>
         <div class="legend-grid">
           <div class="legend-item">
             <div class="lbls">
-              <span class="lbl" data-fam="sanctions" data-tier="solid">OFAC</span>
-              <span class="lbl" data-fam="sanctions" data-tier="possible">Possible OFAC</span>
+              <span class="lbl" data-fam="sanctions">OFAC</span>
               <span class="lbl" data-fam="sanctions">Sanctioned Country</span>
+              <span class="lbl" data-fam="sanctions" data-tier="possible">Possible OFAC</span>
             </div>
             <p>OFAC marks places under full US sanctions: Cuba, Iran, North Korea, Crimea, and the parts of
               Donetsk and Luhansk held by Russia since 2014. Possible OFAC marks addresses that may be in such
@@ -127,7 +131,7 @@
               Russia, Belarus, Venezuela, and Myanmar, which face partial US sanctions.</p>
           </div>
           <div class="legend-item">
-            <div class="lbls"><span class="lbl" data-fam="risk" data-tier="solid">High Risk</span></div>
+            <div class="lbls"><span class="lbl" data-fam="risk">High Risk</span></div>
             <p>Addresses listed as recently used for attacks, such as guessing passwords or probing servers
               for weak spots, and network blocks known to be hijacked or run for spam.</p>
           </div>
@@ -135,9 +139,9 @@
             <div class="lbls">
               <span class="lbl" data-fam="anon">VPN</span>
               <span class="lbl" data-fam="anon">Proxy</span>
-              <span class="lbl" data-fam="anon" data-tier="possible">Possible Proxy</span>
               <span class="lbl" data-fam="anon">Tor Exit</span>
-              <span class="lbl" data-fam="anon">Tor Relay</span>
+              <span class="lbl" data-fam="anon" data-tier="possible">Possible Proxy</span>
+              <span class="lbl" data-fam="anon" data-tier="possible">Tor Relay</span>
             </div>
             <p>Addresses that pass along someone else's traffic, so the real sender is hidden behind them:
               VPNs, proxies, and Tor exits. A Tor Relay passes traffic only inside Tor, so visits from it are
@@ -172,6 +176,11 @@
           </div>
         </div>
       </section>
+    </div>
+
+    <div class="loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>Opening shared lookup…</p>
     </div>
 
     <section class="results" data-results aria-label="Lookup results" hidden>

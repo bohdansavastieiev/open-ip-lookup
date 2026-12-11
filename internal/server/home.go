@@ -7,6 +7,7 @@ import (
 )
 
 type templateData struct {
+	AssetPath          string
 	HasMaxMind         bool
 	HasIPLocate        bool
 	Spamhaus           *dataset.SpamhausAttribution
@@ -15,6 +16,7 @@ type templateData struct {
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	data := templateData{
+		AssetPath:          s.assetPath,
 		HasMaxMind:         s.service.HasMaxMind(),
 		HasIPLocate:        s.service.HasIPLocate(),
 		Spamhaus:           s.service.SpamhausAttribution(),
