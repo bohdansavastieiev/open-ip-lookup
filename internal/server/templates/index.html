@@ -176,8 +176,10 @@
 
     <section class="results" data-results aria-label="Lookup results" hidden>
       <div class="pane">
+        <section class="panel ov" id="lookup-overview" data-overview-strip aria-label="Lookup overview">
+          <div class="ov-body"></div>
+        </section>
         <div class="chrome" data-chrome>
-          <div class="pills" data-pills role="group" aria-label="Flags in this lookup"></div>
           <div class="toolbar">
             <div class="search">
               <svg class="i"><use href="#i-search"/></svg>
@@ -190,6 +192,7 @@
             <label class="sort-field"><span>Sort</span><select data-sort-select></select></label>
             <div class="toolbar-end">
               <span class="showing" data-showing></span>
+              <button class="btn btn-quiet clear-all" type="button" data-clear-all>Clear filters</button>
               <div class="menu-anchor">
                 <button class="btn" type="button" data-menu-button="copy" aria-expanded="false">
                   <svg class="i"><use href="#i-copy"/></svg>Copy<svg class="i"><use href="#i-down"/></svg>
@@ -202,12 +205,12 @@
                 </button>
                 <div class="pop pop-end share" data-menu="share" hidden></div>
               </div>
-              <button class="btn overview-btn" type="button" data-overview>Overview</button>
+              <button class="btn overview-btn" type="button" data-overview aria-controls="lookup-overview" aria-expanded="true">Overview</button>
             </div>
           </div>
+          <div class="filter-line" data-filter-line role="group" aria-label="Active filters" hidden></div>
         </div>
         <div class="table-scroll" data-table-scroll>
-          <div class="chips" data-chips hidden></div>
           <div class="table-wrap">
             <table data-table>
               <caption class="sr-only">Lookup results, one row per unique IP</caption>

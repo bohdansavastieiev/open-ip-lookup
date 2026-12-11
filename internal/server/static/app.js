@@ -159,8 +159,13 @@ const trigger = $("[data-trigger]");
 const mainNode = $("[data-main]");
 const resultsNode = $("[data-results]");
 const chromeNode = $("[data-chrome]");
+const overviewStrip = $("#lookup-overview");
+const overviewBody = $(".ov-body", overviewStrip);
+const overviewButton = $("[data-overview]");
 const facetsNode = $("[data-facets]");
 const showingNode = $("[data-showing]");
+const clearAllButton = $("[data-clear-all]");
+const filterLine = $("[data-filter-line]");
 const searchInput = $("[data-search]");
 const searchClear = $("[data-search-clear]");
 const sortSelect = $("[data-sort-select]");
@@ -240,27 +245,8 @@ for (const button of document.querySelectorAll("[data-close-drawer]")) {
 $("[data-new]").addEventListener("click", goHome);
 $("[data-theme-toggle]").addEventListener("click", toggleTheme);
 $("[data-clear-filters]").addEventListener("click", clearFilters);
-// The lab cannot edit the page template, so the overview, the filter line, and the filter reset are
-// added here. The overview sits above the toolbar; its flags, countries, and networks are the filters for
-// those values. The toolbar sticks under the top bar, and its second line lists every active filter.
-const overviewStrip = h("section", {
-	class: "panel ov",
-	"data-overview-strip": "",
-	"aria-label": "Lookup overview",
-});
-const overviewBody = h("div", { class: "ov-body" });
-const overviewButton = $("[data-overview]");
-overviewStrip.append(overviewBody);
-chromeNode.before(overviewStrip);
-$("[data-pills]").remove();
-$("[data-chips]").remove();
-const clearAllButton = h("button", {
-	class: "btn btn-quiet clear-all", type: "button", text: "Clear filters", onclick: clearFilters,
-});
-showingNode.after(clearAllButton);
-const filterLine = h("div", { class: "filter-line", role: "group", "aria-label": "Active filters" });
-chromeNode.append(filterLine);
-// Away from the overview, its button brings the overview back into view instead of collapsing it.
+clearAllButton.addEventListener("click", clearFilters);
+// A partially visible overview can still be collapsed, even when it is taller than the viewport.
 overviewButton.addEventListener("click", () => {
 	if (overviewButton.hasAttribute("data-away")) {
 		state.overviewOpen = true;
@@ -268,13 +254,13 @@ overviewButton.addEventListener("click", () => {
 	} else {
 		state.overviewOpen = !state.overviewOpen;
 	}
-	rememberOverview();
+	savePreference(OVERVIEW_KEY, state.overviewOpen ? null : "closed");
 	renderOverviewStrip();
 });
 new IntersectionObserver(([entry]) => {
-	overviewButton.toggleAttribute("data-away", entry.intersectionRatio < 1);
+	overviewButton.toggleAttribute("data-away", !entry.isIntersecting);
 	renderOverviewButton();
-}, { rootMargin: `-${bar.offsetHeight}px 0px 0px 0px`, threshold: [0, 1] }).observe(overviewStrip);
+}, { rootMargin: `-${bar.offsetHeight}px 0px 0px 0px` }).observe(overviewStrip);
 // The table header sticks under the toolbar, so it needs the toolbar's height.
 new ResizeObserver(() => {
 	const { height } = chromeNode.getBoundingClientRect();
@@ -637,8 +623,8 @@ function showLookup(lookup) {
 	state.sort = null;
 	state.selected = desktop.matches && state.rows.length === 1 ? 0 : null;
 	state.inspectorOpen = state.selected !== null;
+	state.inspectorOpener = null;
 	state.flagGroups = buildFlagGroups();
-	state.overviewOpen = overviewPreferred();
 	state.allContexts = false;
 	clearStatus();
 	closeMenu();
@@ -1386,13 +1372,14 @@ function select(index, { focusRow = false, focusNav = "" } = {}) {
 function closeInspector() {
 	const row = rowByIndex(state.selected);
 	const opener = state.inspectorOpener;
+	const restoreFocus = !desktop.matches || inspector.contains(document.activeElement);
 	state.selected = null;
 	state.inspectorOpen = false;
 	state.inspectorOpener = null;
 	updateRowStates();
 	renderInspector();
-	if (!desktop.matches) {
-		const target = opener?.isConnected ? opener : row?.tr || overviewButton;
+	if (restoreFocus) {
+		const target = !desktop.matches && opener?.isConnected ? opener : row?.tr || overviewButton;
 		target.focus({ preventScroll: true });
 	}
 }
@@ -2047,33 +2034,37 @@ function handleKeydown(event) {
 	}
 }
 
-// ---------- Overview preference ----------
+// ---------- Preferences ----------
 
-// The browser remembers whether the person keeps the overview open; new lookups start the same way.
 function overviewPreferred() {
-	return localStorage.getItem(OVERVIEW_KEY) !== "closed";
-}
-
-function rememberOverview() {
-	if (state.overviewOpen) {
-		localStorage.removeItem(OVERVIEW_KEY);
-	} else {
-		localStorage.setItem(OVERVIEW_KEY, "closed");
+	try {
+		return localStorage.getItem(OVERVIEW_KEY) !== "closed";
+	} catch {
+		return true;
 	}
 }
 
-// ---------- Theme ----------
+function savePreference(key, value) {
+	try {
+		if (value === null) {
+			localStorage.removeItem(key);
+		} else {
+			localStorage.setItem(key, value);
+		}
+	} catch {
+		// Browser settings can block storage. The preference still applies to this page.
+	}
+}
 
 function toggleTheme() {
 	const root = document.documentElement;
 	const dark = !(root.dataset.theme ? root.dataset.theme === "dark" : systemDark.matches);
 	if (dark === systemDark.matches) {
-		localStorage.removeItem(THEME_KEY);
 		delete root.dataset.theme;
 	} else {
 		root.dataset.theme = dark ? "dark" : "light";
-		localStorage.setItem(THEME_KEY, root.dataset.theme);
 	}
+	savePreference(THEME_KEY, root.dataset.theme ?? null);
 }
 
 // ---------- Copying ----------

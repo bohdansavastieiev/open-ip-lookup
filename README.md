@@ -37,7 +37,7 @@ You need a free MaxMind account to run the app:
 
 ## Sanctions Flags
 
-Each IP gets at most one sanctions flag, the strongest that applies. The "Sanctioned only" filter shows IPs with any of them.
+Each IP gets at most one sanctions flag, the strongest that applies. Select "Sanctions" in Overview to see IPs with any sanctions flag.
 
 `OFAC` marks IPs geolocated to territories under comprehensive US sanctions: Cuba, Iran, North Korea, Crimea and Sevastopol, and cities inside the pre-2022 line of the so-called DNR and LNR. It also covers networks of known operators in those regions, which usually geolocate to Russia.
 
