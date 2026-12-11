@@ -64,17 +64,17 @@ const TAGS = new Map([
 			+ "use, or it is in an address block that bots send traffic through. The real sender is "
 			+ "someone else, often a bot.",
 	}],
-	["Possible Proxy", {
-		fam: "anon", tier: "possible",
-		about: "May forward someone else's traffic, so websites see its address instead of the sender's. "
-			+ "Possible because the sign is weaker: it last worked as a public proxy 8 to 30 days ago, or "
-			+ "only this single address, not its whole block, was recently seen carrying bot traffic.",
-	}],
 	["Tor Exit", {
 		fam: "anon",
 		about: "Tor is a free network that hides who is browsing. This address is where Tor traffic comes "
 			+ "out to websites, so the real visitor is hidden and can be anywhere. Many Tor users share "
 			+ "it.",
+	}],
+	["Possible Proxy", {
+		fam: "anon", tier: "possible",
+		about: "May forward someone else's traffic, so websites see its address instead of the sender's. "
+			+ "Possible because the sign is weaker: it last worked as a public proxy 8 to 30 days ago, or "
+			+ "only this single address, not its whole block, was recently seen carrying bot traffic.",
 	}],
 	["Tor Relay", {
 		fam: "anon",
@@ -774,7 +774,6 @@ function toRow(entry, index) {
 		network,
 		asnNumber: entry.asn?.number || 0,
 		org: entry.asn?.organization || "",
-		category: entry.asn?.category || "",
 		flags,
 		tags,
 		fam: TAGS.get(tags[0]).fam,
@@ -1594,8 +1593,8 @@ function restoreInspectorFocus(hadFocus, focusKey) {
 // whose networks they are on. Each part counts the rows that match every filter except its own, like the
 // filter menus, so a selection keeps its context. Its rows are the filters for those values.
 const FLAG_GROUPS = [
-	{ fam: "none", label: "No flags" },
 	{ fam: "any", label: "Any flag" },
+	{ fam: "none", label: "No flags" },
 	{ fam: "sanctions", label: "Sanctions" },
 	{ fam: "risk", label: "High risk" },
 	{ fam: "anon", label: "Anonymizers" },
@@ -1604,8 +1603,13 @@ const FLAG_GROUPS = [
 	{ fam: "bogon", label: "Not routable" },
 ];
 
-// Groups are ordered by how many IPs of the lookup they match. The order is fixed per lookup, so
-// filtering changes the numbers but never moves a row. Every flag group stays listed: a zero is an
+// Any flag and No flags sum up the whole lookup: they lead, on the label line of the flags.
+function isSummary(group) {
+	return group.fam === "none" || group.fam === "any";
+}
+
+// The other groups are ordered by how many IPs of the lookup they match. The order is fixed per lookup,
+// so filtering changes the numbers but never moves a row. Every flag group stays listed: a zero is an
 // answer too.
 function buildFlagGroups() {
 	return FLAG_GROUPS.map((group) => {
@@ -1614,7 +1618,7 @@ function buildFlagGroups() {
 			: TAG_ORDER.filter((tag) => TAGS.get(tag).fam === group.fam && state.batchTags.has(tag));
 		return { ...group, tags, total: countGroup(state.rows, tags) };
 	}).filter((group) => group.total > 0 || !["any", "bogon"].includes(group.fam))
-		.sort((a, b) => b.total - a.total);
+		.sort((a, b) => isSummary(b) - isSummary(a) || (isSummary(a) ? 0 : b.total - a.total));
 }
 
 function countGroup(rows, tags) {
@@ -1690,8 +1694,10 @@ function ovFlags(groups, base) {
 	const counts = countTags(base);
 	const active = state.filters.tags;
 	return h("div", { class: "ovc-card ovc-flags", "data-active": active.size > 0 },
-		h("div", { class: "ovc-head" }, h("h3", { class: "sub-h", text: "Flags" })),
-		h("ul", { class: "ovc-list" }, groups.map((group) => {
+		h("div", { class: "ovc-head" },
+			h("h3", { class: "sub-h", text: "Flags" }),
+			ovSums(groups.filter(isSummary), base)),
+		h("ul", { class: "ovc-list" }, groups.filter((group) => !isSummary(group)).map((group) => {
 			const meter = h("span", { class: "ovc-meter" });
 			const share = group.count === 0 ? 0 : Math.max(3, (group.count / base.length) * 100);
 			meter.style.setProperty("--w", `${share}%`);
@@ -1720,6 +1726,34 @@ function ovFlags(groups, base) {
 		})));
 }
 
+// Any flag and No flags lead the label line. The rule under it is the whole lookup, split between them
+// like the bar of a list row; what is left of it is the rest, the addresses that are not routable.
+function ovSums(sums, base) {
+	const rest = base.length - sums.reduce((sum, group) => sum + group.count, 0);
+	const part = (count, fam) => {
+		const node = h("span", { "data-fam": fam });
+		node.style.setProperty("--n", count);
+		return node;
+	};
+	const parts = sums.filter(({ count }) => count > 0).map(({ count, fam }) => part(count, fam));
+	if (rest > 0) {
+		parts.push(part(rest));
+	}
+	return [
+		h("ul", { class: "ovc-sums" }, sums.map((group) => {
+			const share = group.count === 0 ? "0%" : pct(group.count, base.length);
+			return h("li", { "data-fam": group.fam, "data-zero": group.count === 0 },
+				groupButton(group, "ovc-sum", [
+					h("span", { class: "ovc-dot" }),
+					h("span", { class: "ovc-label", text: group.label }),
+					steadyCount("strong", group.count, group.total),
+					h("span", { class: "ovc-pct", text: share }),
+				]));
+		})),
+		h("span", { class: "ovc-rule", "aria-hidden": "true" }, parts),
+	];
+}
+
 // A count keeps the width of its unfiltered value, so filtering never rewraps a line of the overview.
 function steadyCount(tag, count, widest) {
 	const node = h(tag, { class: "ovc-steady", text: fmt(count) });
@@ -1739,7 +1773,9 @@ function toggleGroup(tags, on) {
 }
 
 // Every country or network is in the list. The card is as tall as the flags beside it and scrolls inside,
-// so the panel never changes height.
+// so the panel never changes height. A country shows how many of its IPs are flagged. A network is nearly
+// always flagged as a whole or not at all, so its bar alone shows that share; one flagged in part says
+// how much in its tooltip.
 function ovTopCard(key, title) {
 	const facet = FACETS.find((item) => item.key === key);
 	const options = facetOptions(facet).filter(({ value }) => value !== "");
@@ -1747,7 +1783,6 @@ function ovTopCard(key, title) {
 	for (const row of state.rows.filter((item) => matches(item, key) && item.flags.length > 0)) {
 		flagged.set(row[key], (flagged.get(row[key]) || 0) + 1);
 	}
-	const types = new Map(state.rows.map((row) => [row.network, row.category]));
 	const top = options[0]?.count || 1;
 	const rows = options.map(({ value, count }) => {
 		const active = state.filters[key].has(value);
@@ -1757,10 +1792,9 @@ function ovTopCard(key, title) {
 		bar.style.setProperty("--f", `${count === 0 ? 0 : (marked / count) * 100}%`);
 		const name = key === "country"
 			? [countryFlag(state.isos.get(value) || ""), h("span", { class: "ovc-t", text: value })]
-			: [h("span", { class: "ovc-t", text: state.orgs.get(value) || value }),
-				h("span", { class: "mono ovc-asn", text: value })];
-		const type = key === "network" ? types.get(value) : "";
+			: h("span", { class: "ovc-t", text: state.orgs.get(value) || value });
 		const label = `${optionText(facet, value)}: ${fmt(count)} IPs, ${fmt(marked)} flagged`;
+		const share = `${fmt(marked)} of ${fmt(count)} flagged`;
 		return h("button", {
 			class: "ovc-row",
 			type: "button",
@@ -1768,22 +1802,30 @@ function ovTopCard(key, title) {
 			"aria-label": `${label}. ${active ? "Remove filter" : "Filter"}`,
 			"data-zero": count === 0,
 			"data-ov-focus": `${key}:${value}`,
-			"data-tip": key === "network" ? state.orgs.get(value) : value,
-			"data-tip-clip": "",
+			"data-tip": key === "network" ? `${state.orgs.get(value)}: ${share}` : value,
+			"data-tip-clip": key === "country" || marked === 0 || marked === count,
 			onclick: () => toggleFilter(key, value),
 		},
 		h("span", { class: "ovc-rname" }, name),
-		type ? h("span", { class: "ovc-type", text: type }) : null,
-		h("span", { class: "ovc-rn" },
-			marked > 0 ? h("span", { class: "ovc-flagged", text: `${fmt(marked)} flagged` }) : null,
-			h("strong", { text: fmt(count) })),
+		key === "network"
+			? h("span", { class: "mono ovc-asn", text: value })
+			: h("span", { class: "ovc-num", text: marked > 0 ? fmt(marked) : "" }),
+		h("strong", { class: "ovc-num", text: fmt(count) }),
 		bar);
 	});
+	const list = h("div", { class: "ovc-rows", "data-ov-list": key }, rows);
+	if (key === "network") {
+		list.style.setProperty("--asn", options.reduce((width, { value }) => Math.max(width, value.length), 0));
+		list.style.setProperty("--ips", fmt(top).length);
+	}
 	return h("div", { class: "ovc-card ovc-top", "data-active": state.filters[key].size > 0 },
 		h("div", { class: "ovc-head" },
-			h("h3", { class: "sub-h" }, title, h("span", { class: "ovc-total", text: fmt(options.length) }))),
+			h("h3", { class: "sub-h" }, title, h("span", { class: "ovc-total", text: fmt(options.length) })),
+			rows.length > 0 ? h("span", { class: "ovc-cols", "aria-hidden": "true" },
+				key === "country" ? h("span", { text: "Flagged" }) : null,
+				h("span", { text: "IPs" })) : null),
 		rows.length > 0
-			? h("div", { class: "ovc-box" }, h("div", { class: "ovc-rows", "data-ov-list": key }, rows))
+			? h("div", { class: "ovc-box" }, list)
 			: h("p", { class: "ovc-empty", text: `No ${title.toLowerCase()} in these results` }));
 }
 
