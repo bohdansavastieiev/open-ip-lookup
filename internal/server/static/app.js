@@ -3,6 +3,8 @@ import { findIPs } from "./ipinput.js";
 const MAX_IPS = 500;
 const THEME_KEY = "oipl-theme";
 const OVERVIEW_KEY = "oipl-overview";
+const OVERVIEW_HEIGHT_KEY = "oipl-overview-h";
+const OVERVIEW_GEO_KEY = "oipl-overview-geo";
 // Saved only after the person turns Recent lookups on; turning it off deletes the key.
 const RECENT_KEY = "oipl-recent";
 const RECENT_LIMIT = 20;
@@ -21,6 +23,7 @@ const ROUTABLE = "Routable";
 const UNALLOCATED = "Unallocated";
 const NO_FLAGS = "No flags";
 const ANY_FLAG = "__flagged";
+const GEO_SEP = "\u0000";
 const TIP_DELAY = 350;
 // The tooltip slides in from its anchor by a few pixels.
 const TIP_SHIFT = { right: "-4px 0", left: "4px 0", below: "0 -4px", above: "0 4px" };
@@ -175,6 +178,7 @@ const resultsNode = $("[data-results]");
 const chromeNode = $("[data-chrome]");
 const overviewStrip = $("#lookup-overview");
 const overviewBody = $(".ov-body", overviewStrip);
+const overviewResize = $("[data-ov-resize]");
 const overviewButton = $("[data-overview]");
 const facetsNode = $("[data-facets]");
 const showingNode = $("[data-showing]");
@@ -194,6 +198,7 @@ const recentNode = $("[data-recent]");
 const scrim = $("[data-scrim]");
 const toast = $("[data-toast]");
 
+const savedGeo = overviewGeoPreferred();
 const state = {
 	busy: false,
 	status: null,
@@ -213,6 +218,10 @@ const state = {
 	inspectorOpener: null,
 	flagGroups: [],
 	overviewOpen: overviewPreferred(),
+	ovHeight: overviewHeightPreferred(),
+	ovContentHeight: 0,
+	geoRegions: savedGeo.regions,
+	geoCities: savedGeo.cities,
 	allContexts: false,
 	allRecent: false,
 	requestId: 0,
@@ -277,6 +286,7 @@ overviewButton.addEventListener("click", () => {
 	savePreference(OVERVIEW_KEY, state.overviewOpen ? null : "closed");
 	renderOverviewStrip();
 });
+initOverviewResize();
 new IntersectionObserver(([entry]) => {
 	overviewButton.toggleAttribute("data-away", !entry.isIntersecting);
 	renderOverviewButton();
@@ -667,6 +677,7 @@ function showLookup(lookup) {
 	state.inspectorOpen = false;
 	state.inspectorOpener = null;
 	state.flagGroups = buildFlagGroups();
+	state.ovContentHeight = 0;
 	state.allContexts = false;
 	clearStatus();
 	closeMenu();
@@ -812,6 +823,8 @@ function matches(row, except = "") {
 		if (key === "tags") {
 			matched = (values.has(ANY_FLAG) && row.flags.length > 0)
 				|| row.tags.some((tag) => values.has(tag));
+		} else if (key === "region" || key === "city") {
+			matched = [...values].some((value) => matchesGeo(row, key, value));
 		} else {
 			matched = values.has(row[key]);
 		}
@@ -862,6 +875,57 @@ function compareRows(a, b, key) {
 		return collator.compare(a.city, b.city) || collator.compare(a.region, b.region)
 			|| collator.compare(a.country, b.country);
 	}
+}
+
+function matchesGeo(row, key, value) {
+	if (!value.includes(GEO_SEP)) {
+		return row[key] === value;
+	}
+	const parts = value.split(GEO_SEP);
+	if (key === "region") {
+		return row.country === parts[0] && row.region === parts[1];
+	}
+	return row.country === parts[0] && (parts[1] === "*" || row.region === parts[1]) && row.city === parts[2];
+}
+
+function geoFilterLabel(key, value) {
+	if (!value.includes(GEO_SEP)) {
+		return value;
+	}
+	const parts = value.split(GEO_SEP);
+	if (key === "region") {
+		return `${parts[1]} (${parts[0]})`;
+	}
+	const [country, region, city] = parts;
+	if (!region || region === "*") {
+		return `${city} (${country})`;
+	}
+	const dupRegion = state.rows.some((row) => row.region === region && row.country !== country);
+	return dupRegion ? `${city} (${region}, ${country})` : `${city} (${region})`;
+}
+
+function geoCoveringFilter(key, filterValue, bareValue, countryWild = "") {
+	const values = state.filters[key];
+	if (values.has(filterValue)) {
+		return filterValue;
+	}
+	if (countryWild && values.has(countryWild)) {
+		return countryWild;
+	}
+	if (values.has(bareValue)) {
+		return bareValue;
+	}
+	return "";
+}
+
+function toggleGeoFilter(key, filterValue, bareValue, countryWild = "") {
+	const covered = geoCoveringFilter(key, filterValue, bareValue, countryWild);
+	if (covered) {
+		state.filters[key].delete(covered);
+	} else {
+		state.filters[key].add(filterValue);
+	}
+	render();
 }
 
 function toggleFilter(key, value) {
@@ -1194,15 +1258,22 @@ function renderFacetButtons() {
 }
 
 function facetOptions(facet) {
+	const base = state.rows.filter((item) => matches(item, facet.key));
 	const counts = new Map();
-	for (const row of state.rows.filter((item) => matches(item, facet.key))) {
+	for (const row of base) {
 		counts.set(row[facet.key], (counts.get(row[facet.key]) || 0) + 1);
 	}
 	for (const value of state.filters[facet.key]) {
-		counts.set(value, counts.get(value) || 0);
+		if (!counts.has(value)) {
+			const count = (facet.key === "region" || facet.key === "city") && value.includes(GEO_SEP)
+				? base.filter((row) => matchesGeo(row, facet.key, value)).length
+				: 0;
+			counts.set(value, count);
+		}
 	}
 	return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => {
-		return (a.value === "") - (b.value === "") || b.count - a.count || collator.compare(a.value, b.value);
+		return (a.value === "") - (b.value === "") || b.count - a.count
+			|| collator.compare(optionText(facet, a.value), optionText(facet, b.value));
 	});
 }
 
@@ -1243,7 +1314,10 @@ function optionText(facet, value) {
 	if (value === "") {
 		return facet.none;
 	}
-	return facet.key === "network" ? `${value} ${state.orgs.get(value)}` : value;
+	if (facet.key === "network") {
+		return `${value} ${state.orgs.get(value)}`;
+	}
+	return facet.key === "region" || facet.key === "city" ? geoFilterLabel(facet.key, value) : value;
 }
 
 function optionName(facet, value) {
@@ -1257,7 +1331,7 @@ function optionName(facet, value) {
 	if (facet.key === "country") {
 		return h("span", { class: "opt-name" }, countryFlag(state.isos.get(value)), value);
 	}
-	return h("span", { class: "opt-name", text: value });
+	return h("span", { class: "opt-name", text: optionText(facet, value) });
 }
 
 // ---------- Menus ----------
@@ -1635,15 +1709,35 @@ function renderOverviewStrip() {
 		on: group.tags.length > 0 && group.tags.every((tag) => active.has(tag)),
 		some: group.tags.some((tag) => active.has(tag)),
 	}));
+	state.ovContentHeight = 0;
 	fill(overviewBody, state.overviewOpen
-		? [ovFlags(groups, base), ovTopCard("country", "Countries"), ovTopCard("network", "Networks")]
+		? [ovFlags(groups, base), ovCountriesCard(), ovNetworksCard()]
 		: ovSummary(groups));
+	applyOverviewHeight();
 	for (const list of overviewBody.querySelectorAll("[data-ov-list]")) {
 		list.scrollTop = offsets.get(list.dataset.ovList) || 0;
 	}
 	if (focusKey) {
-		$(`[data-ov-focus="${CSS.escape(focusKey)}"]`, overviewBody)?.focus({ preventScroll: true });
+		restoreOverviewFocus(focusKey);
 	}
+}
+
+function restoreOverviewFocus(focusKey) {
+	const buttons = [...overviewBody.querySelectorAll("[data-ov-focus]")];
+	const exact = buttons.find((node) => node.dataset.ovFocus === focusKey);
+	if (exact) {
+		exact.focus({ preventScroll: true });
+		return;
+	}
+	const match = focusKey.match(/^(city|region):([^:]*):(?:([^:]*):)?(.*)$/);
+	if (!match) {
+		return;
+	}
+	const [, kind, country, , name] = match;
+	const fallback = (kind === "city"
+		&& buttons.find((node) => node.dataset.ovCity === `${country}${GEO_SEP}${name}`))
+		|| buttons.find((node) => node.dataset.ovFocus === `country:${country}`);
+	fallback?.focus({ preventScroll: true });
 }
 
 function renderOverviewButton() {
@@ -1763,27 +1857,449 @@ function toggleGroup(tags, on) {
 	render();
 }
 
-// Every country or network is in the list. The card is as tall as the flags beside it and scrolls inside,
-// so the panel never changes height. A country shows how many of its IPs are flagged. A network is nearly
-// always flagged as a whole or not at all, so its bar alone shows that share; one flagged in part says
-// how much in its tooltip.
-function ovTopCard(key, title) {
-	const facet = FACETS.find((item) => item.key === key);
+function ovBar(count, marked, top) {
+	const bar = h("span", { class: "ovc-bar" }, h("span", { class: "ovc-bar-f" }));
+	bar.style.setProperty("--w", `${Math.max(3, (count / top) * 100)}%`);
+	bar.style.setProperty("--f", `${count === 0 ? 0 : (marked / count) * 100}%`);
+	return bar;
+}
+
+function applyOverviewHeight() {
+	if (!state.overviewOpen || !state.ovHeight) {
+		overviewStrip.style.removeProperty("--ov-list-h");
+		return;
+	}
+	const maxCap = Math.max(360, Math.round(window.innerHeight * 0.72));
+	const height = Math.min(state.ovHeight, state.ovContentHeight, maxCap);
+	if (height > 121) {
+		overviewStrip.style.setProperty("--ov-list-h", `${height}px`);
+	} else {
+		overviewStrip.style.removeProperty("--ov-list-h");
+	}
+}
+
+function setOverviewHeight(height) {
+	state.ovHeight = height;
+	savePreference(OVERVIEW_HEIGHT_KEY, height ? String(height) : null);
+	applyOverviewHeight();
+}
+
+function initOverviewResize() {
+	let drag = null;
+	let dragged = false;
+	const maxHeight = () => Math.min(
+		Math.max(360, Math.round(window.innerHeight * 0.72)),
+		Math.max(121, state.ovContentHeight),
+	);
+	const endDrag = (event) => {
+		if (!drag || event.pointerId !== drag.id) {
+			return;
+		}
+		dragged = drag.moved;
+		if (dragged) {
+			window.setTimeout(() => { dragged = false; }, 0);
+			const box = $(".ovc-box", overviewStrip);
+			overviewStrip.style.removeProperty("--ov-list-h");
+			const natural = box ? box.getBoundingClientRect().height : 121;
+			setOverviewHeight(state.ovHeight && state.ovHeight > natural + 6 ? state.ovHeight : null);
+		}
+		drag = null;
+		delete overviewResize.dataset.dragging;
+		if (overviewResize.hasPointerCapture(event.pointerId)) {
+			overviewResize.releasePointerCapture(event.pointerId);
+		}
+	};
+	overviewResize.addEventListener("pointerdown", (event) => {
+		if (event.button !== 0) {
+			return;
+		}
+		const box = $(".ovc-box", overviewStrip);
+		if (!box) {
+			return;
+		}
+		drag = {
+			id: event.pointerId, startY: event.clientY, startH: box.getBoundingClientRect().height,
+			moved: false,
+		};
+		overviewResize.setPointerCapture(event.pointerId);
+		showTip(null);
+	});
+	overviewResize.addEventListener("pointermove", (event) => {
+		if (!drag || event.pointerId !== drag.id) {
+			return;
+		}
+		const dy = event.clientY - drag.startY;
+		if (!drag.moved && Math.abs(dy) < 4) {
+			return;
+		}
+		if (!drag.moved) {
+			drag.moved = true;
+			overviewResize.dataset.dragging = "";
+		}
+		const next = Math.round(Math.max(121, Math.min(maxHeight(), drag.startH + dy)));
+		state.ovHeight = next <= 128 ? null : next;
+		applyOverviewHeight();
+	});
+	overviewResize.addEventListener("pointerup", endDrag);
+	overviewResize.addEventListener("pointercancel", endDrag);
+	overviewResize.addEventListener("click", () => {
+		if (dragged) {
+			dragged = false;
+			return;
+		}
+		const box = $(".ovc-box", overviewStrip);
+		const current = box ? box.getBoundingClientRect().height : 0;
+		const tall = Math.min(440, Math.round(window.innerHeight * 0.52), maxHeight());
+		setOverviewHeight(current < Math.min(280, tall - 20) ? tall : null);
+	});
+	overviewResize.addEventListener("dblclick", () => {
+		setOverviewHeight(null);
+	});
+	overviewResize.addEventListener("keydown", (event) => {
+		if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+			return;
+		}
+		event.preventDefault();
+		const box = $(".ovc-box", overviewStrip);
+		const current = box ? box.getBoundingClientRect().height : 121;
+		const delta = event.key === "ArrowDown" ? 54 : -54;
+		const next = Math.round(Math.max(121, Math.min(maxHeight(), current + delta)));
+		setOverviewHeight(next <= 128 ? null : next);
+	});
+}
+
+function toggleGeoLevel(level) {
+	if (level === "regions") {
+		state.geoRegions = !state.geoRegions;
+	} else {
+		state.geoCities = !state.geoCities;
+	}
+	const saved = [state.geoRegions && "regions", state.geoCities && "cities"].filter(Boolean).join(",");
+	savePreference(OVERVIEW_GEO_KEY, saved || null);
+	renderOverviewStrip();
+}
+
+function groupGeo(rows, key) {
+	const counts = new Map();
+	for (const row of rows) {
+		const value = row[key];
+		if (!value) {
+			continue;
+		}
+		const item = counts.get(value) || { value, count: 0, marked: 0 };
+		item.count += 1;
+		if (row.flags.length > 0) {
+			item.marked += 1;
+		}
+		counts.set(value, item);
+	}
+	return [...counts.values()];
+}
+
+function mergeGeoNames(items, names) {
+	const seen = new Set(items.map((item) => item.value));
+	for (const value of names) {
+		if (value && !seen.has(value)) {
+			seen.add(value);
+			items.push({ value, count: 0, marked: 0 });
+		}
+	}
+	return items.sort((a, b) => b.count - a.count || collator.compare(a.value, b.value));
+}
+
+function selectedGeoNames(key, country, region, allRows) {
+	const names = [];
+	for (const val of state.filters[key]) {
+		if (!val.includes(GEO_SEP)) {
+			if (allRows.some((row) => row[key] === val)) {
+				names.push(val);
+			}
+			continue;
+		}
+		const parts = val.split(GEO_SEP);
+		if (parts[0] !== country) {
+			continue;
+		}
+		if (key === "region") {
+			if (allRows.some((row) => row.region === parts[1])) {
+				names.push(parts[1]);
+			}
+		} else if ((parts[1] === "*" || parts[1] === region) && allRows.some((row) => row.city === parts[2])) {
+			names.push(parts[2]);
+		}
+	}
+	return names;
+}
+
+// Countries in the overview, with optional Region and City breakdowns nested underneath.
+function ovCountriesCard() {
+	const facet = FACETS.find((item) => item.key === "country");
+	const options = facetOptions(facet).filter(({ value }) => value !== "");
+	const countryBase = state.rows.filter((row) => matches(row, "country"));
+	const regionBase = state.rows.filter((row) => matches(row, "region"));
+	const cityBase = state.rows.filter((row) => matches(row, "city"));
+	const flagged = new Map();
+	for (const row of countryBase) {
+		if (row.flags.length > 0) {
+			flagged.set(row.country, (flagged.get(row.country) || 0) + 1);
+		}
+	}
+	const regionCountries = new Map();
+	const cityScopes = new Map();
+	const cityCountries = new Map();
+	const addScope = (map, name, scope) => {
+		let set = map.get(name);
+		if (!set) {
+			set = new Set();
+			map.set(name, set);
+		}
+		set.add(scope);
+	};
+	for (const row of state.rows) {
+		if (!row.country) {
+			continue;
+		}
+		if (row.region) {
+			addScope(regionCountries, row.region, row.country);
+		}
+		if (row.city) {
+			addScope(cityScopes, row.city, `${row.country}${GEO_SEP}${row.region}`);
+			addScope(cityCountries, row.city, row.country);
+		}
+	}
+	const regionFilterVal = (country, region) => (
+		regionCountries.get(region).size > 1 ? `${country}${GEO_SEP}${region}` : region
+	);
+	const cityFilterVal = (country, region, city) => (
+		cityScopes.get(city).size > 1 ? `${country}${GEO_SEP}${region}${GEO_SEP}${city}` : city
+	);
+	const flatCityFilterVal = (country, city) => (
+		cityCountries.get(city).size > 1 ? `${country}${GEO_SEP}*${GEO_SEP}${city}` : city
+	);
+
+	const countryFilter = state.filters.country;
+	const regionFilter = state.filters.region;
+	const cityFilter = state.filters.city;
+	// Keep parent countries for other matching regions/cities so multi-select works across countries.
+	const allCountries = options.slice();
+	if (countryFilter.size === 0 && (regionFilter.size > 0 || cityFilter.size > 0)) {
+		const seenCountries = new Set(allCountries.map(({ value }) => value));
+		const extras = [];
+		const addExtraCountries = (rows) => {
+			for (const row of rows) {
+				if (row.country && !seenCountries.has(row.country)) {
+					seenCountries.add(row.country);
+					extras.push({ value: row.country, count: 0 });
+				}
+			}
+		};
+		if (regionFilter.size > 0) {
+			addExtraCountries(regionBase);
+		}
+		if (cityFilter.size > 0) {
+			addExtraCountries(cityBase);
+		}
+		extras.sort((a, b) => collator.compare(a.value, b.value));
+		allCountries.push(...extras);
+	}
+	const eligible = new Set(
+		(countryFilter.size === 0 ? allCountries : allCountries.filter(({ value }) => countryFilter.has(value)))
+			.map(({ value }) => value),
+	);
+	const lookupHasRegions = regionCountries.size > 0;
+	const lookupHasCities = cityCountries.size > 0;
+	const curRegions = new Set(
+		regionBase.filter((row) => eligible.has(row.country) && row.region).map((row) => row.region),
+	);
+	if (cityFilter.size > 0 && regionFilter.size === 0) {
+		for (const row of cityBase) {
+			if (eligible.has(row.country) && row.region) {
+				curRegions.add(row.region);
+			}
+		}
+	}
+	const curCities = new Set(
+		cityBase.filter((row) => eligible.has(row.country) && row.city).map((row) => row.city),
+	);
+	const hasRegions = curRegions.size > 0 || regionFilter.size > 0;
+	const hasCities = curCities.size > 0 || cityFilter.size > 0;
+	const levels = { regions: hasRegions && state.geoRegions, cities: hasCities && state.geoCities };
+
+	const items = [];
+	for (const { value: country, count } of allCountries) {
+		items.push({
+			key: "country", depth: 0, value: country, filterValue: country, bareValue: country,
+			countryWild: "", count, marked: flagged.get(country) || 0,
+			focus: `country:${country}`, cityKey: "", context: "",
+		});
+		if (!eligible.has(country) || (!levels.regions && !levels.cities)) {
+			continue;
+		}
+		const cRegRows = regionBase.filter((row) => row.country === country);
+		const cCityRows = cityBase.filter((row) => row.country === country);
+		const cAllRows = state.rows.filter((row) => row.country === country);
+		if (levels.regions) {
+			const extraRegions = selectedGeoNames("region", country, "", cAllRows);
+			if (levels.cities && regionFilter.size === 0) {
+				for (const row of cCityRows) {
+					if (row.region) {
+						extraRegions.push(row.region);
+					}
+				}
+			}
+			for (const reg of mergeGeoNames(groupGeo(cRegRows, "region"), extraRegions)) {
+				const regFV = regionFilterVal(country, reg.value);
+				items.push({
+					key: "region", depth: 1, value: reg.value, filterValue: regFV, bareValue: reg.value,
+					countryWild: "", count: reg.count, marked: reg.marked,
+					focus: `region:${country}:${reg.value}`, cityKey: "", context: country,
+				});
+				if (!levels.cities || (regionFilter.size > 0
+					&& !geoCoveringFilter("region", regFV, reg.value))) {
+					continue;
+				}
+				const rCityRows = cCityRows.filter((row) => row.region === reg.value);
+				const rAllRows = cAllRows.filter((row) => row.region === reg.value);
+				const extraCities = selectedGeoNames("city", country, reg.value, rAllRows);
+				for (const ct of mergeGeoNames(groupGeo(rCityRows, "city"), extraCities)) {
+					const ctFV = cityFilterVal(country, reg.value, ct.value);
+					items.push({
+						key: "city", depth: 2, value: ct.value, filterValue: ctFV, bareValue: ct.value,
+						countryWild: `${country}${GEO_SEP}*${GEO_SEP}${ct.value}`,
+						count: ct.count, marked: ct.marked,
+						focus: `city:${country}:${reg.value}:${ct.value}`,
+						cityKey: `${country}${GEO_SEP}${ct.value}`, context: `${reg.value}, ${country}`,
+					});
+				}
+			}
+			if (levels.cities && regionFilter.size === 0) {
+				const noRegCities = cCityRows.filter((row) => !row.region);
+				const noRegAll = cAllRows.filter((row) => !row.region);
+				const extraNoReg = selectedGeoNames("city", country, "", noRegAll);
+				for (const ct of mergeGeoNames(groupGeo(noRegCities, "city"), extraNoReg)) {
+					const ctFV = cityFilterVal(country, "", ct.value);
+					items.push({
+						key: "city", depth: 1, value: ct.value, filterValue: ctFV, bareValue: ct.value,
+						countryWild: `${country}${GEO_SEP}*${GEO_SEP}${ct.value}`,
+						count: ct.count, marked: ct.marked, focus: `city:${country}::${ct.value}`,
+						cityKey: `${country}${GEO_SEP}${ct.value}`, context: country,
+					});
+				}
+			}
+		} else {
+			const extraFlat = selectedGeoNames("city", country, "*", cAllRows);
+			for (const ct of mergeGeoNames(groupGeo(cCityRows, "city"), extraFlat)) {
+				const ctFV = flatCityFilterVal(country, ct.value);
+				items.push({
+					key: "city", depth: 1, value: ct.value, filterValue: ctFV, bareValue: ct.value,
+					countryWild: "", count: ct.count, marked: ct.marked,
+					focus: `city:${country}::${ct.value}`, cityKey: `${country}${GEO_SEP}${ct.value}`,
+					context: country,
+				});
+			}
+			for (const val of cityFilter) {
+				if (!val.includes(GEO_SEP)) {
+					continue;
+				}
+				const [c, r, ct] = val.split(GEO_SEP);
+				if (c !== country || r === "*" || !cAllRows.some((row) => matchesGeo(row, "city", val))) {
+					continue;
+				}
+				const matched = cCityRows.filter((row) => matchesGeo(row, "city", val));
+				items.push({
+					key: "city", depth: 1, value: geoFilterLabel("city", val), filterValue: val,
+					bareValue: ct, countryWild: "", count: matched.length,
+					marked: matched.filter((row) => row.flags.length > 0).length,
+					focus: `city-scoped:${val}`, cityKey: `${country}${GEO_SEP}${ct}`,
+					context: r ? `${r}, ${country}` : country,
+				});
+			}
+		}
+	}
+
+	const top = Math.max(1, ...items.map((item) => item.count));
+	const rows = items.map((item) => {
+		const active = item.key === "country"
+			? countryFilter.has(item.value)
+			: Boolean(geoCoveringFilter(item.key, item.filterValue, item.bareValue, item.countryWild));
+		const name = item.key === "country"
+			? [countryFlag(state.isos.get(item.value) || ""), h("span", { class: "ovc-t", text: item.value })]
+			: h("span", { class: "ovc-t", text: item.value });
+		const place = item.context ? `${item.value} (${item.context})` : item.value;
+		const label = `${place}: ${fmt(item.count)} IPs, ${fmt(item.marked)} flagged`;
+		return h("button", {
+			class: "ovc-row",
+			type: "button",
+			"data-level": item.key,
+			"data-depth": item.depth || null,
+			"aria-pressed": String(active),
+			"aria-label": `${label}. ${active ? "Remove filter" : "Filter"}`,
+			"data-zero": item.count === 0,
+			"data-ov-focus": item.focus,
+			"data-ov-city": item.cityKey || null,
+			"data-tip": item.value,
+			"data-tip-clip": true,
+			onclick: () => (item.key === "country"
+				? toggleFilter("country", item.value)
+				: toggleGeoFilter(item.key, item.filterValue, item.bareValue, item.countryWild)),
+		},
+		h("span", { class: "ovc-rname" }, name),
+		h("span", { class: "ovc-num", text: item.marked > 0 ? fmt(item.marked) : "" }),
+		h("strong", { class: "ovc-num", text: fmt(item.count) }),
+		ovBar(item.count, item.marked, top));
+	});
+
+	const geoToggle = (level, text, active, disabled) => h("button", {
+		class: "ovc-geo-t",
+		type: "button",
+		"aria-pressed": String(active),
+		"data-ov-focus": `geo:${level}`,
+		disabled,
+		text,
+		onclick: () => toggleGeoLevel(level),
+	});
+	const toggles = options.length > 0 && (lookupHasRegions || lookupHasCities)
+		? h("div", { class: "ovc-geo-toggles", role: "group", "aria-label": "Breakdown levels" },
+			lookupHasRegions ? geoToggle("regions", "Regions", levels.regions, !hasRegions) : null,
+			lookupHasCities ? geoToggle("cities", "Cities", levels.cities, !hasCities) : null)
+		: null;
+	const expanded = levels.regions || levels.cities;
+	const geoNeeded = items.reduce((sum, item) => sum + (item.depth ? 25 : 27), 0) + 12;
+	state.ovContentHeight = Math.max(state.ovContentHeight, geoNeeded);
+	const list = h("div", {
+		class: "ovc-rows",
+		"data-ov-list": "country",
+		"data-active-country": countryFilter.size > 0,
+		"data-active-region": regionFilter.size > 0,
+		"data-active-city": cityFilter.size > 0,
+	}, rows);
+	return h("div", { class: "ovc-card ovc-top ovc-geo", "data-expanded": expanded },
+		h("div", { class: "ovc-head" },
+			h("h3", { class: "sub-h" }, "Countries", h("span", { class: "ovc-total", text: fmt(options.length) })),
+			toggles,
+			rows.length > 0 ? h("span", { class: "ovc-cols", "aria-hidden": "true" },
+				h("span", { text: "Flagged" }),
+				h("span", { text: "IPs" })) : null),
+		rows.length > 0
+			? h("div", { class: "ovc-box" }, list)
+			: h("p", { class: "ovc-empty", text: "No countries in these results" }));
+}
+
+// Every network is in the list. The card is as tall as the flags beside it and scrolls inside, so the
+// panel never changes height. A network is nearly always flagged as a whole or not at all, so its bar
+// alone shows that share; one flagged in part says how much in its tooltip.
+function ovNetworksCard() {
+	const facet = FACETS.find((item) => item.key === "network");
 	const options = facetOptions(facet).filter(({ value }) => value !== "");
 	const flagged = new Map();
-	for (const row of state.rows.filter((item) => matches(item, key) && item.flags.length > 0)) {
-		flagged.set(row[key], (flagged.get(row[key]) || 0) + 1);
+	for (const row of state.rows.filter((item) => matches(item, "network") && item.flags.length > 0)) {
+		flagged.set(row.network, (flagged.get(row.network) || 0) + 1);
 	}
 	const top = options[0]?.count || 1;
 	const rows = options.map(({ value, count }) => {
-		const active = state.filters[key].has(value);
+		const active = state.filters.network.has(value);
 		const marked = flagged.get(value) || 0;
-		const bar = h("span", { class: "ovc-bar" }, h("span", { class: "ovc-bar-f" }));
-		bar.style.setProperty("--w", `${Math.max(3, (count / top) * 100)}%`);
-		bar.style.setProperty("--f", `${count === 0 ? 0 : (marked / count) * 100}%`);
-		const name = key === "country"
-			? [countryFlag(state.isos.get(value) || ""), h("span", { class: "ovc-t", text: value })]
-			: h("span", { class: "ovc-t", text: state.orgs.get(value) || value });
+		const name = h("span", { class: "ovc-t", text: state.orgs.get(value) || value });
 		const label = `${optionText(facet, value)}: ${fmt(count)} IPs, ${fmt(marked)} flagged`;
 		const share = `${fmt(marked)} of ${fmt(count)} flagged`;
 		return h("button", {
@@ -1792,33 +2308,29 @@ function ovTopCard(key, title) {
 			"aria-pressed": String(active),
 			"aria-label": `${label}. ${active ? "Remove filter" : "Filter"}`,
 			"data-zero": count === 0,
-			"data-ov-focus": `${key}:${value}`,
-			"data-tip": key === "network" ? `${state.orgs.get(value)}: ${share}` : value,
-			"data-tip-clip": key === "country" || marked === 0 || marked === count,
-			onclick: () => toggleFilter(key, value),
+			"data-ov-focus": `network:${value}`,
+			"data-tip": `${state.orgs.get(value)}: ${share}`,
+			"data-tip-clip": marked === 0 || marked === count,
+			onclick: () => toggleFilter("network", value),
 		},
 		h("span", { class: "ovc-rname" }, name),
-		key === "network"
-			? h("span", { class: "mono ovc-asn", text: value })
-			: h("span", { class: "ovc-num", text: marked > 0 ? fmt(marked) : "" }),
+		h("span", { class: "mono ovc-asn", text: value }),
 		h("strong", { class: "ovc-num", text: fmt(count) }),
-		bar);
+		ovBar(count, marked, top));
 	});
-	const list = h("div", { class: "ovc-rows", "data-ov-list": key }, rows);
-	if (key === "network") {
-		const widestASN = options.reduce((width, { value }) => Math.max(width, value.length), 0);
-		list.style.setProperty("--asn", widestASN);
-		list.style.setProperty("--ips", fmt(top).length);
-	}
-	return h("div", { class: "ovc-card ovc-top", "data-active": state.filters[key].size > 0 },
+	const list = h("div", { class: "ovc-rows", "data-ov-list": "network" }, rows);
+	state.ovContentHeight = Math.max(state.ovContentHeight, options.length * 27 + 12);
+	const widestASN = options.reduce((width, { value }) => Math.max(width, value.length), 0);
+	list.style.setProperty("--asn", widestASN);
+	list.style.setProperty("--ips", fmt(top).length);
+	return h("div", { class: "ovc-card ovc-top", "data-active": state.filters.network.size > 0 },
 		h("div", { class: "ovc-head" },
-			h("h3", { class: "sub-h" }, title, h("span", { class: "ovc-total", text: fmt(options.length) })),
+			h("h3", { class: "sub-h" }, "Networks", h("span", { class: "ovc-total", text: fmt(options.length) })),
 			rows.length > 0 ? h("span", { class: "ovc-cols", "aria-hidden": "true" },
-				key === "country" ? h("span", { text: "Flagged" }) : null,
 				h("span", { text: "IPs" })) : null),
 		rows.length > 0
 			? h("div", { class: "ovc-box" }, list)
-			: h("p", { class: "ovc-empty", text: `No ${title.toLowerCase()} in these results` }));
+			: h("p", { class: "ovc-empty", text: "No networks in these results" }));
 }
 
 // ---------- Filter line ----------
@@ -1856,7 +2368,7 @@ function renderFilterLine() {
 	const groups = [["", flagChips]];
 	for (const facet of FACETS) {
 		groups.push([facet.menu ? facet.label : "", [...state.filters[facet.key]].map((value) => {
-			const text = facet.key === "network" ? state.orgs.get(value) || value : value || facet.none;
+			const text = facet.key === "network" ? state.orgs.get(value) || value : optionText(facet, value);
 			let content = text;
 			if (facet.key === "country") {
 				content = [countryFlag(state.isos.get(value) || ""), text];
@@ -2255,6 +2767,16 @@ function ipLines(text, found) {
 
 function overviewPreferred() {
 	return readPreference(OVERVIEW_KEY) !== "closed";
+}
+
+function overviewHeightPreferred() {
+	const saved = Number(readPreference(OVERVIEW_HEIGHT_KEY));
+	return Number.isFinite(saved) && saved > 121 ? Math.round(saved) : null;
+}
+
+function overviewGeoPreferred() {
+	const saved = new Set((readPreference(OVERVIEW_GEO_KEY) || "").split(","));
+	return { regions: saved.has("regions"), cities: saved.has("cities") };
 }
 
 function readPreference(key) {

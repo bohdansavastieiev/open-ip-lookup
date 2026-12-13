@@ -538,9 +538,9 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
 .overview-btn[aria-expanded="true"]:not([data-away]) .i { rotate: 180deg; }
 .overview-btn[aria-expanded="true"] { background: transparent; border-color: var(--line-strong); }
 
-.ov-body { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) minmax(0, 1.1fr); }
+.ov-body { display: grid; grid-template-columns: minmax(0, 1.68fr) minmax(0, 1.22fr) minmax(0, 1.1fr); }
 .ovc-card {
-  display: flex; flex-direction: column; min-width: 0; padding: 8px 14px 10px;
+  display: flex; flex-direction: column; min-width: 0; padding: 8px 14px 12px;
   border-right: 1px solid var(--line);
 }
 .ovc-card:last-child { border-right: 0; }
@@ -618,6 +618,22 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
 
 /* Collapsed: the checks on one line. */
 .ov[data-collapsed] .ov-body { display: block; }
+.ov[data-collapsed] .ov-resize { display: none; }
+.ov-resize {
+  position: absolute; inset: auto 0 0; z-index: 2;
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 11px; padding: 0; border: 0; background: transparent;
+  cursor: ns-resize; touch-action: none;
+}
+.ov-resize::after {
+  content: ""; width: 36px; height: 3px; border-radius: 2px;
+  background: var(--line-strong); opacity: 0.65;
+  transition: width 0.15s, background-color 0.15s, opacity 0.15s;
+}
+.ov-resize:hover::after, .ov-resize:focus-visible::after, .ov-resize[data-dragging]::after {
+  width: 52px; background: var(--accent); opacity: 1;
+}
+.ov-resize:focus-visible { outline-offset: -2px; }
 .ov-sum {
   display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 40px; padding: 7px 112px 7px 8px;
 }
@@ -641,6 +657,23 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
 .ovc-top .ovc-head {
   margin: 0 -8px 0 -6px; padding: 0 8px 0 6px; overflow: hidden; scrollbar-gutter: stable;
 }
+.ovc-geo .ovc-head { align-items: center; gap: 3px 8px; height: auto; min-height: 24px; }
+.ovc-geo-toggles { display: inline-flex; align-items: center; gap: 4px; }
+.ovc-geo-t {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 6px;
+  font-size: 0.6875rem; font-weight: 550; line-height: 1; white-space: nowrap;
+  color: var(--ink-3); background: transparent; border: 1px solid var(--line); border-radius: 5px;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.ovc-geo-t:hover:not(:disabled) {
+  color: var(--ink); background: var(--hover); border-color: var(--line-strong);
+}
+.ovc-geo-t[aria-pressed="true"] {
+  color: var(--accent); background: var(--select); font-weight: 600;
+  border-color: color-mix(in oklch, var(--accent) 45%, var(--line-strong));
+}
+.ovc-geo-t:disabled { opacity: 0.4; }
+.ovc-geo-t:focus-visible { outline-offset: 1px; }
 .ovc-cols {
   display: flex; gap: 12px; margin-left: auto;
   color: var(--ink-3); font-size: 0.6875rem; font-weight: 500; text-align: right;
@@ -651,7 +684,7 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
    as tall as a list row, and the flags card adds 14px to them, under its label line and at its end,
    so a list is always a whole number of rows plus 13px tall: the line above it and 12px of a cut row.
    The cut shows that more rows follow, and scrolling stops on whole rows. */
-.ovc-box { position: relative; flex: 1; min-height: calc(4 * var(--row) + 13px); }
+.ovc-box { position: relative; flex: 1; min-height: max(calc(4 * var(--row) + 13px), var(--ov-list-h, 0px)); }
 .ovc-rows {
   position: absolute; inset: 0 -8px 0 -6px;
   display: flex; flex-direction: column; padding-bottom: 12px; border-top: 1px solid transparent;
@@ -692,6 +725,24 @@ body[data-phase="results"] .editor textarea { height: clamp(160px, 40dvh, 420px)
 .ovc-row[data-zero] { opacity: 0.45; }
 .ovc-card[data-active] .ovc-row[aria-pressed="false"] { opacity: 0.6; }
 .ovc-card[data-active] .ovc-row[aria-pressed="false"]:hover { opacity: 1; }
+.ovc-rows[data-active-country] .ovc-row[data-level="country"][aria-pressed="false"],
+.ovc-rows[data-active-region] .ovc-row[data-level="region"][aria-pressed="false"],
+.ovc-rows[data-active-city] .ovc-row[data-level="city"][aria-pressed="false"] { opacity: 0.6; }
+.ovc-rows[data-active-country] .ovc-row[data-level="country"][aria-pressed="false"]:hover,
+.ovc-rows[data-active-region] .ovc-row[data-level="region"][aria-pressed="false"]:hover,
+.ovc-rows[data-active-city] .ovc-row[data-level="city"][aria-pressed="false"]:hover { opacity: 1; }
+.ovc-row[data-depth] { position: relative; height: 25px; font-size: 0.75rem; color: var(--ink-2); }
+.ovc-row[data-depth="1"] { padding-left: 22px; }
+.ovc-row[data-depth="2"] { padding-left: 36px; }
+.ovc-row[data-depth]::before, .ovc-row[data-depth="2"]::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line);
+  pointer-events: none;
+}
+.ovc-row[data-depth]::before { left: 14px; }
+.ovc-row[data-depth="2"]::after { left: 28px; }
+.ovc-row[data-depth][aria-pressed="true"] { color: var(--ink); }
+.ovc-row[data-depth] strong.ovc-num { font-weight: 600; }
+.ovc-row[data-depth] .ovc-bar { height: 2px; opacity: 0.85; }
 .ovc-rname { display: flex; align-items: center; min-width: 0; white-space: nowrap; }
 .ovc-rname .cc { flex: none; }
 .ovc-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -728,6 +779,7 @@ tr:not([data-fam="none"], [data-fam="bogon"]) .c-ip-cell .ip::before {
   .ovc-card:last-child { border-top: 1px solid var(--line); }
   .ovc-card:nth-child(2) { border-right: 0; }
   .ovc-rows { overscroll-behavior: auto; }
+  .ovc-top:not(.ovc-geo) .ovc-box { min-height: calc(4 * var(--row) + 13px); }
 }
 @media (width < 700px) {
   .ov-body { grid-template-columns: minmax(0, 1fr); }
@@ -738,10 +790,12 @@ tr:not([data-fam="none"], [data-fam="bogon"]) .c-ip-cell .ip::before {
   .ovc-tags { padding: 0 0 6px 16px; }
   .ovc-head { height: auto; }
   .ovc-box { min-height: 0; }
+  .ov-resize { display: none; }
   .ovc-rows {
     position: relative; inset: auto; height: auto; max-height: calc(5 * var(--row) + 13px);
     margin: 0 -8px 0 -6px;
   }
+  .ovc-geo[data-expanded] .ovc-rows { max-height: calc(11 * var(--row) + 13px); }
 }
 
 /* Popovers */
@@ -1097,6 +1151,9 @@ body[data-phase="results"] .legal { max-width: 1840px; padding-inline: 20px; }
 }
 @media (hover: none) {
   .field-acts, .row-copy { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .ovc-geo-t { height: 26px; padding: 0 9px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
